@@ -1693,13 +1693,13 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
-	// AC (#1091): a Layer's Sector sheet installs beside the World's sheet
-	// without taking the drawn sheet with it.
+	// AC (#1091, kept under ADR 0026): a Sector sheet installed alongside
+	// the World's sheet does not take the drawn sheet with it.
 	//
-	// This is the half the Layers table depends on and the half a keyed
+	// This is the half the artwork reload depends on and the half a keyed
 	// registry makes easy to get wrong: putting a second sheet in has to
-	// make that sheet resolvable, and must not decide what every Layer that
-	// binds nothing draws. Both claims are checked against the same two
+	// make that sheet resolvable, and must not decide what the sheet on
+	// screen is. Both claims are checked against the same two
 	// shipped sheets, because the only version worth having is the one that
 	// runs the install the application runs.
 	// ------------------------------------------------------------------
@@ -1717,36 +1717,34 @@ namespace
 		require(worldDiagnostic.empty(), "The World's Sector sheet failed to "
 			"install: " + worldDiagnostic);
 
-		std::string layerDiagnostic;
+		std::string alongsideDiagnostic;
 		installer.installSectorSheet("StationAtlas", staged.load("StationAtlas"),
-			layerDiagnostic);
-		require(layerDiagnostic.empty(), "A Layer's Sector sheet was refused: "
-			+ layerDiagnostic);
+			alongsideDiagnostic);
+		require(alongsideDiagnostic.empty(), "The alongside Sector sheet was refused: "
+			+ alongsideDiagnostic);
 
-		// The Layer's sheet resolves under the name it was asked for, and
+		// The second sheet resolves under the name it was asked for, and
 		// resolves to what that install put there. That is the whole of what
-		// the per-Layer resolution (#1090) asks of the registry.
-		auto const* layer = registry.find("StationAtlas");
-		require(layer != nullptr, "A Layer's Sector sheet installed without being "
-			"resolvable under its own name, so a Layer bound to it would draw "
-			"the World's sheet instead of its own");
-		require(layer->name == "StationAtlas"
-				&& layer->tileset.family == SectorTilesetFamily::Old,
-			"The sheet resolved under 'StationAtlas' is not the sheet the Layer "
-			"install put there");
-		// And the drawn sheet is still the World's. The Layers table cannot
-		// make this claim for itself: a Layer taking a sheet of its own has
-		// to leave every Layer that binds nothing drawing what the World
-		// chose, which is the one outcome a per-Layer binding must never
-		// have (#1091).
-		require(registry.drawingName() == "SectorAtlas", "A Layer's Sector sheet "
+		// resolution by name (#1090) asks of the registry.
+		auto const* alongside = registry.find("StationAtlas");
+		require(alongside != nullptr, "A Sector sheet installed without being "
+			"resolvable under its own name, so anything asking for it would draw "
+			"the World's sheet instead");
+		require(alongside->name == "StationAtlas"
+				&& alongside->tileset.family == SectorTilesetFamily::Old,
+			"The sheet resolved under 'StationAtlas' is not the sheet that install "
+			"put there");
+		// And the drawn sheet is still the World's. Nothing else can make this
+		// claim for itself: a second sheet going in has to leave the drawn sheet
+		// exactly where the World's selection put it, which is the one outcome
+		// an alongside install must never disturb (#1091, ADR 0026).
+		require(registry.drawingName() == "SectorAtlas", "An alongside Sector sheet "
 			"took the drawn sheet with it - the registry is drawing '"
-			+ registry.drawingName() + "' - which would repaint every Layer that "
-			"binds nothing");
+			+ registry.drawingName() + "' - which would repaint the World with a "
+			"sheet its selection never named");
 		require(registry.drawing() == registry.find("SectorAtlas"), "The drawn "
-			"sheet is not the World's sheet after a Layer sheet went in beside "
-			"it, so the World's own selection stopped being what unbound Layers "
-			"draw");
+			"sheet is not the World's sheet after a second sheet went in beside "
+			"it, so the World's own selection stopped being what is on screen");
 	}
 
 	// ------------------------------------------------------------------
@@ -2537,8 +2535,9 @@ namespace
 	}
 
 	// Records one Sector through the real pass with the World published, the
-	// way renderWorld() publishes it. The scope is what lets the pass read
-	// the Layer bindings off the World being drawn.
+	// way renderWorld() publishes it. The pass reads the drawn sheet off the
+	// install registry, which the published World's selection is what put
+	// there.
 	WorldDrawList recordSectorPass(std::shared_ptr<const core::World> const& world,
 		std::shared_ptr<const core::Sector> const& sector, uint32_t layer,
 		LayerRenderStyle style)
@@ -2750,8 +2749,8 @@ namespace
 	// ------------------------------------------------------------------
 
 	// Installs the World's own sheet on the draw path and the named sheets
-	// beside it, the way a Layer binding installs, and requires every
-	// install to have been accepted. A reload check that started from a
+	// beside it, through the alongside write the reload uses, and requires
+	// every install to have been accepted. A reload check that started from a
 	// refused install would be reporting on nothing.
 	void installWorldAndAlongsideSheets(pf::render::AtlasInstaller& installer,
 		StagedAtlasDirectory const& staged,
@@ -2811,7 +2810,7 @@ namespace
 		// The second sheet's file changes on disk: a different picture at a
 		// different size, copied over the staged Station image at the very
 		// path the staged manifest names for it. That is what an artist
-		// repainting a Layer's sheet does, and it is the whole story the
+		// repainting this sheet's artwork does, and it is the whole story the
 		// Reload Artwork button exists for.
 		std::filesystem::copy_file(replacement,
 			staged.directory() / "textures/station-128x320.png",
@@ -3163,10 +3162,11 @@ namespace
 	// #1097 - the Sector sheet holdings release what nothing binds.
 	//
 	// `WorldRenderStack` holds every Sector sheet it took up beyond the one
-	// its Sector slot carries - one per Layer binding (#1091), plus any sheet
-	// a recorded Sector batch bound itself to (#1089). Until #1097 the only
-	// thing that let any of them go was the stack's destructor, so a Layer
-	// that was unbound left its sheet held. The holding half of that moved
+	// its Sector slot carries - any sheet a recorded Sector batch bound
+	// itself to (#1089), and any other name it has taken up for a draw.
+	// Until #1097 the only thing that let any of them go was the stack's
+	// destructor, so a sheet nothing bound any more left its resource held.
+	// The holding half of that moved
 	// into `pf::render::SectorSheetHoldings`, which needs no GL context,
 	// and that is what these checks drive: the same acquire and the same
 	// release the stack runs, against a real resource manager over the

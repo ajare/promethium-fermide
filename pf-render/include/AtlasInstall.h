@@ -233,16 +233,15 @@ namespace pf::render
 		// Installs `tileset` under `name` and leaves the drawn sheet where it
 		// already is.
 		//
-		// This is what a per-Layer Sector binding needs (#1091). The Layer's
-		// own sheet has to be resolvable by name so the per-Layer resolution
-		// can reach it for that Layer and that Layer alone (#1090), while the
-		// sheet every unbound Layer falls back to stays exactly where the
-		// World's selection put it. Putting a Layer's sheet in through
-		// `install()` would take the drawn role and repaint every unbound
-		// Layer with it, which is the one outcome a per-Layer binding must
-		// never have. A refused sheet is held empty here exactly as
-		// `install()` holds it: the reason is the caller's diagnostic, and
-		// the empty sheet is what that Layer then draws magenta for.
+		// This is the keyed write that does not move what is on screen, and
+		// the artwork reload is what needs it (#1091, ADR 0026). A reload
+		// re-reads every installed sheet, and only the sheet already drawn
+		// may go back in through the drawn role; putting the others in
+		// through `install()` would move what the author is looking at as a
+		// side effect of refreshing it. A refused sheet is held empty here
+		// exactly as `install()` holds it: the reason is the caller's
+		// diagnostic, and the empty sheet is what a draw against that name
+		// paints magenta for.
 		void installAlongside(std::string const& name, SectorTileset tileset,
 			TextureId texture);
 
@@ -265,9 +264,9 @@ namespace pf::render
 		// Every name the registry holds a sheet under, in key order.
 		//
 		// This is the list a reload walks (#1093). The registry is the
-		// authority on which Sector sheets are installed - the World's own,
-		// every Layer's, and any sheet a recorded batch bound itself to all
-		// arrive here - so anything that means to refresh *every* installed
+		// authority on which Sector sheets are installed - the World's own
+		// sheet and any sheet a recorded batch bound itself to both arrive
+		// here - so anything that means to refresh *every* installed
 		// sheet has to ask the registry rather than some caller's own list of
 		// what it happened to take up.
 		std::vector<std::string> names() const;
@@ -379,30 +378,30 @@ namespace pf::render
 		//
 		// The same pairing `installSectorSlot` does, through the same
 		// `installAtlasArtwork` call, against the same registry - the only
-		// difference is which half of the registry it writes. A Layer bound to
-		// `setName` draws this sheet; the World's own sheet keeps drawing for
-		// every Layer that binds nothing (#1091).
+		// difference is which half of the registry it writes. The sheet goes
+		// in resolvable by name without becoming the drawn one, which is the
+		// shape a reload of a sheet that is not on screen writes through
+		// (#1091, ADR 0026).
 		void installSectorSheet(std::string const& setName, AtlasResource const& set,
 			std::string& diagnostic);
 
 		// Installs an empty Sector sheet under `setName`, beside the sheet the
 		// draw path draws (#1096).
 		//
-		// This is what a Layer binding that never reached a pairing leaves
-		// behind. The name resolved to no resource at all, or to one that is
-		// not an Image set, so there was nothing to pair and no install ran.
-		// With nothing under that name the draw resolve falls through to the
-		// sheet the World is drawing, which makes a broken binding look
-		// exactly like a Layer that binds nothing - and a binding is
-		// something the author can go and fix, so it has to be visible.
-		// Putting the empty sheet under the name stops the resolve there:
-		// every cell of that Layer asks for a tile the sheet does not carry
-		// and paints the missing-art magenta, which is the same picture the
-		// other failure shape - a sheet whose tileset cannot be paired -
-		// already gives.
+		// This is what a sheet that never reached a pairing leaves behind. The
+		// name resolved to no resource at all, or to one that is not an Image
+		// set, so there was nothing to pair and no install ran. With nothing
+		// under that name a lookup falls through to the sheet the World is
+		// drawing, which makes a broken name look exactly like a name nobody
+		// installed - and a broken name is something somebody can go and fix,
+		// so it has to be visible. Putting the empty sheet under the name
+		// stops the lookup there: every cell drawn from that sheet asks for a
+		// tile it does not carry and paints the missing-art magenta, which is
+		// the same picture the other failure shape - a sheet whose tileset
+		// cannot be paired - already gives.
 		//
-		// The drawn sheet is untouched. This is the alongside write, so no
-		// Layer that binds nothing changes picture.
+		// The drawn sheet is untouched. This is the alongside write, so
+		// nothing on screen changes picture.
 		void installEmptySectorSheet(std::string const& setName);
 
 		// Re-pairs one Sector sheet and writes it into the registry only when
@@ -466,12 +465,12 @@ namespace pf::render
 
 	private:
 		// The sector-shaped half of the install, shared by the two ways a
-		// Sector sheet goes into the registry (#1091).
+		// Sector sheet goes into the registry (#1091, ADR 0026).
 		//
-		// Building it apart from installing it is the point: a Layer's sheet
-		// and the World's sheet must be paired from the artwork the same way,
-		// or the same atlas would look different depending on which slot put
-		// it on screen. Only the registry write differs.
+		// Building it apart from installing it is the point: every Sector
+		// sheet must be paired from the artwork the same way, or the same
+		// atlas would look different depending on which path put it on
+		// screen. Only the registry write differs.
 		//
 		// Throws whatever `installAtlasArtwork` throws; the callers catch it
 		// into their diagnostic.
@@ -522,13 +521,14 @@ namespace pf::render
 	//
 	// The registry is walked rather than any caller's own list of sheets,
 	// because the registry is what says which sheets are installed. The
-	// World's own sheet, every Layer's sheet, and any sheet a recorded
-	// Sector batch bound itself to are all in it; a reload that refreshed
-	// only the sheet the Sector slot happens to carry would leave every
-	// other one serving the pixels it was first read with.
+	// World's own sheet and any sheet a recorded Sector batch bound itself
+	// to are both in it; a reload that refreshed only the sheet the Sector
+	// slot happens to carry would leave every other one serving the pixels
+	// it was first read with.
 	//
 	// Each sheet goes back through the resource manager's refresh - unload,
-	// destroy, create, load - and the destroy is the load-bearing step: a
+	// destroy, create, load - and the destroy is the step everything turns on:
+	// a
 	// create on a resource still flagged as created returns early, so
 	// without it `parseData` never runs again and the texture is rebuilt
 	// from the pixels decoded at startup. The sheet's `Image` is refreshed

@@ -475,12 +475,12 @@ namespace pf::render
 	}
 
 	// The sector-shaped half of the install, shared by the two ways a Sector
-	// sheet goes into the registry (#1091).
+	// sheet goes into the registry (#1091, ADR 0026).
 	//
-	// Building it apart from installing it is the point: a Layer's sheet and
-	// the World's sheet must be paired from the artwork the same way, or the
-	// same atlas would look different depending on which slot put it on
-	// screen. Only the registry write differs.
+	// Building it apart from installing it is the point: every Sector sheet
+	// must be paired from the artwork the same way, or the same atlas would
+	// look different depending on which path put it on screen. Only the
+	// registry write differs.
 	//
 	// Throws whatever `installAtlasArtwork` throws; the callers catch it
 	// into their diagnostic.
@@ -542,9 +542,9 @@ namespace pf::render
 		std::string error;
 		try { tiles = buildSectorTileset(setName, set); }
 		catch (std::exception const& exception) { error = exception.what(); }
-		// Same keyed write, without the drawn role. A Layer bound to this
-		// name resolves here; every Layer that binds nothing keeps drawing the
-		// sheet the World's selection is drawing (#1091).
+		// Same keyed write, without the drawn role. The sheet resolves under
+		// this name and the sheet on screen stays exactly where the World's
+		// selection put it (#1091, ADR 0026).
 		sectorSheetRegistry().installAlongside(setName, std::move(tiles),
 			kInstalledAtlasTexture);
 		if (!error.empty() && diagnostic.empty()) diagnostic = error;

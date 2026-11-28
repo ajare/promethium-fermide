@@ -49,14 +49,14 @@ namespace pf::render
 	// that lets them go (#1097).
 	//
 	// Every Sector sheet beyond the one the Sector slot carries is an
-	// acquisition this stack made in order to draw with it: a Layer bound to
-	// its own sheet (#1091), or a recorded Sector batch that bound itself to
-	// a named sheet (#1089). The batch owns the texture those pixels sit
-	// behind, so the acquisition cannot be dropped while anything still
-	// draws with it - and it must not be held forever either, because a long
-	// editor session that cycles the Layers table through the manifest's
-	// Image sets would otherwise carry every one of them until the stack was
-	// destroyed.
+	// acquisition this stack made in order to draw with it: a recorded Sector
+	// batch that bound itself to a named sheet (#1089) takes one, and so does
+	// any other path that needs the sheet resolvable by name rather than only
+	// installed. The batch owns the texture those pixels sit behind, so the
+	// acquisition cannot be dropped while anything still draws with it - and
+	// it must not be held forever either, because a long editor session that
+	// cycles through the manifest's Image sets would otherwise carry every
+	// one of them until the stack was destroyed.
 	//
 	// What this type owns is the holding half of that. The other half -
 	// dropping the batches that bind the sheet - belongs to the render

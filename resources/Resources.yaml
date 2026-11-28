@@ -105,11 +105,13 @@ Resources:
               - { name: "windowframe-TR", x: "2304", y: "320", width: "128", height: "320" }
               - { name: "windowframe-TS", x: "1920", y: "320", width: "128", height: "320" }
               # END GENERATED
-    # The Layer-1 Sector sheet (#1086): the first alternate Sector sheet to
-    # ship as a first-class application asset, so a Layer can be bound to a
-    # sheet other than the World's. It is a byte copy of
-    # textures/sectors-new.png - real Layer-1 artwork does not exist yet, and
-    # the per-Layer mechanism needs a second sheet to be exercised end to end.
+    # The alternate Sector sheet (#1086): the second Sector sheet to ship as
+    # a first-class application asset, so a World can select a sheet other
+    # than `SectorAtlas` and the install, artwork-reload and
+    # two-sheets-in-one-frame checks have a second sheet to drive. It is a
+    # byte copy of textures/sectors-new.png - real alternate artwork does
+    # not exist yet, and the machinery needs a second sheet to be exercised
+    # end to end.
     #
     # The regions below are hand-copied from the `SectorAtlas` block above,
     # not generated. `scripts/generate_sector_atlas_new.py` takes its output
@@ -121,12 +123,13 @@ Resources:
     # honest shape for a copy.
     #
     # The copy does not follow the original: when `SectorAtlas` gains a tile,
-    # this list has to gain it too, or Layer 1 draws magenta where the new
-    # tile should be.
+    # this list has to gain it too, or a World drawing this sheet shows
+    # magenta where the new tile should be.
     #
-    # The digits in the name are this sheet's intended slot - the Layer it is
-    # meant to be bound to - and carry no meaning the code reads. Any Layer
-    # may bind any Sector sheet; nothing parses the number.
+    # The digits in the name are a leftover of the per-Layer Sector sheet
+    # removed by ADR 0026; they carry no meaning the code reads, and the
+    # rename is deliberately deferred rather than bundled with the removal.
+    # Any World may select this sheet as its own Sector sheet.
     - type: "Image"
       name: "SectorAtlasImageLayer1"
       location: "textures/sectors-new-layer1.png"

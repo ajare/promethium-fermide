@@ -173,8 +173,8 @@ std::string selectWorldFurnitureImageSet(std::string const& name);
 //
 // Every distinct installed Sector sheet goes back through it, not just the
 // one the Sector slot carries: the walk is over the keyed install registry
-// (#1087), which is what says which sheets exist - the World's own, every
-// Layer's, and any sheet a recorded Sector batch bound itself to. Each
+// (#1087), which is what says which sheets exist - the World's own and any
+// sheet a recorded Sector batch bound itself to. Each
 // sheet's `ImageSet` and its paired `Image` go back through the resource
 // manager's refresh - unload, destroy, create, load - and the destroy is the
 // load-bearing step: Willpower's `unload` leaves the resource flagged as

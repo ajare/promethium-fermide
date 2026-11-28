@@ -3481,9 +3481,7 @@ namespace core
 		auto candidate = std::make_unique<World>(mName, mCellsWide, mLevelsHigh);
 		while (candidate->getLayerCount() < getLayerCount())
 			candidate->addLayer();
-		// The whole Layer table travels, binding included: a candidate replaying
-		// without the Layer Image sets would be a candidate wearing a different
-		// World from the one being validated.  Copied wholesale rather than field by
+		// The whole Layer table travels.  Copied wholesale rather than field by
 		// field so no Layer is left behind at either end of the range.
 		candidate->mLayerInfos = mLayerInfos;
 		candidate->mFurnitureCatalogue = mFurnitureCatalogue;
@@ -4883,8 +4881,8 @@ namespace core
 		// Compact the Layer storage before the reset so the surviving Layers are
 		// recreated at their new depth.
 		mLayers.erase(mLayers.begin() + plan.layerIndex);
-		// The deleted Layer takes its name and its Layer Image set with it in the one
-		// erase, so no binding shifts onto the Layers behind.
+		// The deleted Layer takes its name with it in the one erase, so nothing
+		// shifts onto the Layers behind.
 		mLayerInfos.erase(mLayerInfos.begin() + plan.layerIndex);
 
 		resetForDeserialization(mName, mCellsWide, mLevelsHigh, true);
