@@ -26,65 +26,74 @@
 // surface" - so the atlas loaders report in their own vocabulary while
 // resolving the grid once.
 //
-// Whether a base sprite may declare a variant family is the caller's call,
-// because it is not a fact about the grid. A `variants: N` key promises N
-// more tiles laid out in a lane running from the base, and only a format
-// that lays that lane out can keep the promise. Where the format has no
-// lane to grow, the key is refused rather than ignored: an ignored
-// declaration is a family an author believes exists and nothing
-// derives (#1038).
+// ## Every position is read, never computed
 //
-// Where it is derived, the grid derives it. Naming the `-V1` .. `-VN` tiles
-// and stepping them away from the base is the grid's arithmetic, not the
-// atlas's, so every format that takes the capability gets the same rule and
-// the same refusals rather than one copy per loader (#1053). Which way that
-// step runs is the `AuthoredVariantAxis` below.
+// Every sprite this loads - base or variant - authors its own `cell`, and
+// nothing here turns a count into a coordinate (#1127). That is the whole
+// point of the shape: repositioning artwork is a routine edit in an art
+// pipeline, and a position a program computes is a position that cannot be
+// moved without moving the program with it. The loader's job at this seam is
+// to *validate* what was authored, not to derive where anything sits.
 //
-// What that flag says is only "this map derives no family lane". It is
-// not also a statement about the `-Vn` *name*, and reading it as one left
-// the two answers welded together: the sector overlays map takes `Refused`
-// because overlays derive nothing, which switched the name reservation off
-// with them, and an overlay authored as `doorframe-room-1r-L0-V1` loaded
-// without complaint in a file whose very other map derives families
-// (#1069). The reservation is a separate question, asked by
-// `reserveVariantNames` below.
+// What a variant does inherit is geometry, by name. A sprite named `X-Vn`
+// takes its content rectangle, render offset and drawn size from the sprite
+// named `X`, and authors exactly one thing of its own: the cell it stands
+// on. Adding a variant is therefore a picture decision and never a
+// re-declaration of geometry, and moving one is a one-line edit to that
+// sprite's `cell` and nothing else.
+//
+// Name-based inheritance is a substitute, not a preference: yaml-cpp does
+// not implement YAML merge keys, so `<<: *anchor` parses as a literal `<<`
+// key rather than as a merge and cannot carry the inheritance. Refusing a
+// `-Vn` sprite anything but its cell is what keeps that substitute from
+// quietly meaning two things.
 enum class AuthoredVariantFamilies
 {
-    // The key is not part of this format. A sprite carrying it is refused.
+    // The variant vocabulary is not part of this map. A sprite carrying the
+    // `variants` key is refused, and a `-Vn` name is an ordinary name: with
+    // no families spoken for here, nothing makes that shape mean anything,
+    // and a legacy custom theme keeps the `door-V1` it may already be
+    // carrying.
     Refused,
-    // The key is legal on a base sprite. The declared count must fit the
-    // sheet ahead of the sprite along the family axis, and the `-V1` .. `-VN`
-    // it describes are derived into `tiles` beside the authored sprites.
-    Derived
+    // The variant vocabulary is live in this map. A `-Vn` sprite is a
+    // variant of the base its name names, and a base may state `variants: N`
+    // as how many its family has - a count the loader checks against the
+    // authored `-Vn` names rather than a count it expands into anything.
+    Declared
 };
 
-// The direction a derived variant family runs away from its base, in the
-// authored grid's own axes.
-enum class AuthoredVariantAxis
+// The cell one sprite authors, in columns and rows of the authored grid.
+// Carried alongside the resolved region because a caller that has to ask
+// whether two maps of one sheet claim the same cell cannot recover the cell
+// from a region without dividing by the tile size and hoping the content
+// rectangle starts at the cell's edge - which an over-wide Pose is free not
+// to do.
+struct AuthoredCell
 {
-    // `-Vn` sits in the base's own column, n authored rows below it. This
-    // is the shape the object sheets were laid out on.
-    Down,
-    // `-Vn` sits in the base's own row, n authored columns to its right,
-    // so the family reads left to right: base, `-V1`, `-V2`, `-V3`.
-    Across
+    int column{}, row{};
 };
 
 struct AuthoredTileGrid
 {
     int width{}, height{};
     int tileWidth{}, tileHeight{};
-    // Every tile the sheet holds. When the caller derives variant families
-    // this is the authored sprites plus the `-V1` .. `-VN` each of them
-    // declared, so a caller never has to ask which of the two a name is.
+    // Every tile the sheet holds, base and variant alike, each at the cell
+    // its own sprite authored.
     TileArtworkMap tiles;
-    // How many variants each base sprite declared, keyed by that sprite's
-    // own name. Only filled when the caller derives variant families; the
-    // count is the author's statement, not something read back off the
-    // derived tiles, so a caller can tell "declared none" from "never had
-    // the option". A derived `-Vn` tile is not a base and holds no count of
-    // its own.
+    // How many variants each base sprite's family has, keyed by that
+    // sprite's own name and answered from the authored `-Vn` names rather
+    // than from any count. A caller sizes a swatch strip from this instead
+    // of from a constant it would have to keep in step with the tileset.
+    // Only filled where the map speaks the variant vocabulary; the count is
+    // the author's statement, so a caller can tell "declared none" from
+    // "never had the option". A `-Vn` tile is not a base and holds no count
+    // of its own.
     std::map<std::string, int> variantCounts;
+    // The cell each sprite authored, keyed by name - the authored placement
+    // kept as it was written rather than only as a resolved region, so a
+    // caller holding two grids off one sheet can check them against each
+    // other (#1127).
+    std::map<std::string, AuthoredCell> cells;
 };
 
 // Where the sprites are read from is a parameter rather than a constant
@@ -102,32 +111,17 @@ struct AuthoredTileGrid
 // entries - has to settle that shape question before calling, because the
 // grid has no notion of an optional map (#1066).
 //
-// `reserveVariantNames` says whether the `-Vn` shape is refused in this
-// map, which is a different question from whether this map derives, and
-// one the same flag used to answer for both (#1069). The shape belongs to
-// the derivation, so it is reserved wherever a derivation exists anywhere
-// in the file - including in a map that takes part in none of it, which is
-// what the sector overlays are. An overlay named `doorframe-room-1r-L0-V1`
-// reads as a family nothing made, and the file gives no signal that it is
-// wrong; and if a real family is ever declared whose derivation reaches
-// that name, the collision surfaces as a complaint about the derivation
-// rather than about the name the author wrote.
+// What this refuses, in every map it reads:
 //
-// It defaults to true because every grid this loader reads today sits in a
-// file that derives somewhere, except the version 1 object format, which
-// passes false: nothing in that file derives a family, so no name shape is
-// spoken for there and a legacy custom theme keeps a `-Vn` name it may
-// already be carrying.
-//
-// `variantAxis` says which way a derived family runs, and is only asked
-// when the caller derives families at all. It changes nothing about the
-// names, the inheritance or the refusals - only which lane the base's
-// family was reserved in, and which edge of the sheet a count that
-// overreaches runs off. It defaults to `Down`.
+//   * a sprite with no `cell`, or a `cell` outside the declared sheet;
+//   * two sprites claiming the same cell, which would draw over each other;
+//   * a `-Vn` sprite whose base the sheet never authored, or whose base is
+//     itself a variant, or which authors geometry of its own instead of
+//     inheriting it;
+//   * a `variants: N` that the authored `-Vn` names do not match, wherever
+//     the map speaks the vocabulary.
 AuthoredTileGrid loadAuthoredTileGrid(YAML::Node const& root,
     bool declaresRenderSemantics, std::string const& tileNoun,
     AuthoredVariantFamilies variantFamilies
         = AuthoredVariantFamilies::Refused,
-    std::string const& spritesKey = "sprites",
-    bool reserveVariantNames = true,
-    AuthoredVariantAxis variantAxis = AuthoredVariantAxis::Down);
+    std::string const& spritesKey = "sprites");

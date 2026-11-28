@@ -30,10 +30,13 @@
 #
 # #1056 replaced the bare `door` tile with the `door-L0` and `door-R0`
 # leaf families, which is why the sheet is eight columns wide. A leaf
-# family owns its whole column for all four rows, because `-Vn` derives at
-# `baseRow + n`: L0 sits at [6,0] with its variants at [6,1..3], R0 at
-# [7,0] with its own beneath. The old `door` cell at [3,0] is left empty
-# rather than backfilled, for the same reason the free cell above is.
+# family owns its whole column for all four rows: L0 sits at [6,0] with
+# its three variants authored beneath it at [6,1..3], R0 at [7,0] with
+# its own below. The column is the family's layout, not a rule the loader
+# enforces - since #1127 every one of those cells is authored, and the
+# family could be spread differently without any code changing. The old
+# `door` cell at [3,0] is left empty rather than backfilled, for the same
+# reason the free cell above is.
 #
 # #1057 added the Lift and Shuttle leaf families beside the ordinary
 # pair, which is why the sheet is eleven columns wide. They are leaves of
@@ -54,6 +57,14 @@
 # 0.8 x 0.5 World units is 102 x 160 px on this 128 x 320 grid. That keeps
 # the art and its declared extent in the same proportion, so nothing is
 # stretched on its way to the screen.
+#
+# Every sprite below - base or variant - states its own `cell`, and nothing
+# in the loader or the generator turns a count into a coordinate (#1127).
+# A `-Vn` sprite authors its `cell` and nothing else: its content
+# rectangle, render offset and drawn size come from the base its name
+# names, so a variant cannot be given art that does not line up with the
+# thing it is a variant of. `variants: N` on a base is a count checked
+# against the `-Vn` sprites that exist, never a placement rule.
 #
 # #1079 retired the three pane-sized `window-clear` / `-frosted` /
 # `-tinted` tiles and put three repeating glass tiles in their cells. The
@@ -143,6 +154,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-L0-V1:
+    cell: [6, 1]
+  door-L0-V2:
+    cell: [6, 2]
+  door-L0-V3:
+    cell: [6, 3]
 
   # The right-hand leaf of a 2-wide Door: the right half of one joined
   # two-cell leaf. Same contract as door-L0.
@@ -152,6 +169,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-R0-V1:
+    cell: [7, 1]
+  door-R0-V2:
+    cell: [7, 2]
+  door-R0-V3:
+    cell: [7, 3]
 
   # The Lift landing's own leaves (#1057). A Lift landing Door draws
   # these rather than the ordinary pair because the Lift owns it, which is
@@ -171,6 +194,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-lift-L0-V1:
+    cell: [8, 1]
+  door-lift-L0-V2:
+    cell: [8, 2]
+  door-lift-L0-V3:
+    cell: [8, 3]
 
   # The right-hand leaf of a two-cell-wide Lift landing: the two cells of
   # one joined landing leaf. A shaft is refused at build past two cells
@@ -181,6 +210,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-lift-R0-V1:
+    cell: [9, 1]
+  door-lift-R0-V2:
+    cell: [9, 2]
+  door-lift-R0-V3:
+    cell: [9, 3]
 
   # The Shuttle hatch. One leaf, not a pair: a Shuttle landing Door is
   # authored one cell wide, so the hatch family has no right-hand leaf and
@@ -194,6 +229,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-shuttle-L0-V1:
+    cell: [10, 1]
+  door-shuttle-L0-V2:
+    cell: [10, 2]
+  door-shuttle-L0-V3:
+    cell: [10, 3]
 
   # The tall Door's leaves (#1058). A tall ordinary Door opens 0.9 World
   # units against the regular Door's 0.5 (`CORE_DOOR_TALL_HEIGHT` against
@@ -218,6 +259,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-tall-L0-V1:
+    cell: [11, 1]
+  door-tall-L0-V2:
+    cell: [11, 2]
+  door-tall-L0-V3:
+    cell: [11, 3]
 
   # The right-hand leaf of a two-cell-wide tall Door: the right half of
   # one joined two-cell tall leaf. Same contract as door-tall-L0.
@@ -227,6 +274,12 @@ sprites:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  door-tall-R0-V1:
+    cell: [12, 1]
+  door-tall-R0-V2:
+    cell: [12, 2]
+  door-tall-R0-V3:
+    cell: [12, 3]
 
   # A Button's two states are two tiles, not one tile the renderer tints
   # two ways, so the state is legible from the artwork alone at the

@@ -109,6 +109,11 @@ namespace
 	// The declared number is the only thing that differs between the sets
 	// the checks below install, which is what makes the strip's size a fact
 	// about the tileset rather than about anything the editor knows.
+	//
+	// The declared variants are authored as their own sprites, stacked in
+	// the rows below the base - the sheet is made that tall for them. The
+	// editor never learns where they sit; it asks for the count and draws a
+	// swatch per authored name (#1127).
 	SectorTileset installSetDeclaring(smoke::Context const& context,
 		std::string const& tag, std::string const& kind, int variants)
 	{
@@ -119,8 +124,10 @@ namespace
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";
 		int column = 0;
+		int kindColumn = 0;
 		for (auto const& name : kSurfaces)
 		{
+			if (name == kind) kindColumn = column;
 			yaml << "  " << name << ":\n"
 				<< "    cell: [" << column++ << ", 0]\n"
 				<< "    variants: " << (name == kind ? variants : 0) << "\n"
@@ -139,6 +146,9 @@ namespace
 				<< "    offset: [0.0, 0.0]\n"
 				<< "    drawn_size: [1.0, 1.0]\n";
 		}
+		for (int step = 1; step <= variants; ++step)
+			yaml << "  " << kind << "-V" << step << ":\n"
+				<< "    cell: [" << kindColumn << ", " << step << "]\n";
 		auto const path = context.temporaryRoot() / (tag + ".tileset.yaml");
 		std::ofstream out(path, std::ios::binary | std::ios::trunc);
 		out << yaml.str();

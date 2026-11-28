@@ -508,34 +508,37 @@ namespace
 		require(authored.surfaces.size()
 				== kSurfaces.size() * 4 + kFlatSurfaces.size(),
 			"SectorAtlas authors " + std::to_string(authored.surfaces.size())
-			+ " surfaces; ten bases with three derived variants under each "
+			+ " surfaces; ten bases with three authored variants under each "
 			"plus two flat surfaces is forty-two");
 		for (auto const& name : allSurfaceBases())
 			require(authored.surfaces.count(name),
 				"SectorAtlas registers no '" + name + "' surface");
-		// The twelve families are lanes of four cells running right from
-		// their base, stacked two to a row down the left of the sheet. The
-		// doorframe block stands to their right across the top two rows and
-		// the windowframe block beneath it, which packs the set into
-		// fifteen columns and six rows - 1920x1920 (#1054, #1059, #1075).
+		// The twelve families are lanes of four cells, stacked two to a row
+		// down the left of the sheet. The doorframe block stands to their
+		// right across the top two rows and the windowframe block beneath
+		// it, which packs the set into fifteen columns and six rows -
+		// 1920x1920 (#1054, #1059, #1075).
 		require(authored.width == 1920 && authored.height == 1920,
 			"SectorAtlas is not the 1920x1920 sheet its set is sized for");
-		// Every base sits at the left end of a four-cell lane and its
-		// family fills the three cells to its right.
+		// What the shipped set is asked here is that every tile is one full
+		// cell and that each family reads as its base plus three variants.
+		// Where those cells sit is not asked, and must not be: since #1127
+		// the lane layout is an artwork fact the tileset states, not a rule
+		// the loader enforces, so a test that pinned a variant to a column
+		// would have to be edited every time an artist moved the artwork -
+		// which is the very thing this ticket was raised to make unnecessary.
 		for (auto const& name : allSurfaceBases())
 		{
-			auto const& base = authored.surfaces.at(name);
-			require(base.x % 512 == 0,
-				"'" + name + "' does not start a four-cell lane");
-			for (int step = 1; step <= 3; ++step)
+			auto const& base = authored.cells.at(name);
+			int const steps = authored.variantCount(name) == 0 ? 0 : 3;
+			for (int step = 1; step <= steps; ++step)
 			{
 				auto const variant = name + "-V" + std::to_string(step);
-				if (!authored.surfaces.count(variant)) continue;
-				auto const& derived = authored.surfaces.at(variant);
-				require(derived.x == base.x + step * 128
-						&& derived.y == base.y,
-					"'" + variant + "' is not one cell right of the cell "
-					"before it in its lane");
+				require(authored.cells.count(variant),
+					"'" + variant + "' is not authored in the shipped set");
+				auto const& placed = authored.cells.at(variant);
+				require(placed.column != base.column || placed.row != base.row,
+					"'" + variant + "' shares its base's cell");
 			}
 		}
 		auto const sheet = pngSize(context.fixture("resources/textures/sectors-new.png"));
@@ -1057,14 +1060,15 @@ namespace
 	// `extraKeys` is written into the overlay sprite itself, which is where
 	// a `variants` key would go if an author put one there.
 	std::string overlayTilesetYaml(std::string const& overlayName,
-		std::string const& extraKeys = {})
+		std::string const& extraKeys = {},
+		std::string const& cell = "[0, 1]")
 	{
 		return tenSurfaceTilesetYaml()
 			+ "overlays:\n  " + overlayName + ":\n"
-			  "    cell: [0, 1]\n"
-			  "    content: [0, 0, 128, 320]\n"
-			  "    offset: [0.0, 0.0]\n"
-			  "    drawn_size: [1.0, 1.0]\n"
+			+ "    cell: " + cell + "\n"
+			"    content: [0, 0, 128, 320]\n"
+			"    offset: [0.0, 0.0]\n"
+			"    drawn_size: [1.0, 1.0]\n"
 			+ extraKeys;
 	}
 
@@ -1073,6 +1077,11 @@ namespace
 	// count, the sheet width and the column the lanes start in are the
 	// only things a caller controls, so a refusal about one is never
 	// confounded by another.
+	// A family set as the file authors it: each of the ten bases carries
+	// its declared count, and each variant is its own sprite with its own
+	// cell beside the base, exactly as the shipped sheet lays them out.
+	// Nothing here is computed at load time - the builder writes the same
+	// shape a person would write by hand (#1127).
 	std::string familyTilesetYaml(int variants, int sheetColumns,
 		int baseColumn = 0)
 	{
@@ -1091,6 +1100,9 @@ namespace
 				<< "    content: [0, 0, 128, 320]\n"
 				<< "    offset: [0.0, 0.0]\n"
 				<< "    drawn_size: [1.0, 1.0]\n";
+			for (int step = 1; step <= variants; ++step)
+				yaml << "  " << name << "-V" << step << ":\n"
+					<< "    cell: [" << column++ << ", 0]\n";
 		}
 		// The flat surfaces ride along so the set conforms; they declare no
 		// family, so a refusal about the ten is never confounded by them.
@@ -1198,48 +1210,20 @@ namespace
 			"The refusal did not name the `variants` key: " + refusal);
 	}
 
-	// The `-Vn` shape belongs to the derivation, and the derivation exists
-	// in this file whether or not the map being read takes part in it. The
-	// overlays derive nothing, and the flag that turned the family column
-	// off turned the name reservation off with it, so an overlay authored as
-	// `doorframe-room-1r-L0-V1` loaded clean: a family nothing made, with
-	// nothing in the file saying so. The reservation is asked separately now,
-	// so the shape is refused in every map of a file that derives anywhere
-	// (#1069).
-	//
-	// The fixture's ten surfaces declare no family at all, so nothing in
-	// these files derives a single `-Vn` tile: every refusal below is about
-	// the shape the name has, not about a tile it collided with. That is the
-	// half the both-maps collision could never reach - a `-Vn` no current
-	// family derives is still the shape the next family's declaration will.
-	void loaderRefusesAnOverlayNamedLikeADerivedVariant(
+	// The `-Vn` shape on an overlay is an ordinary name, but two tiles
+	// reaching for one cell still draw over each other, and the sector
+	// format gives every tile a cell of its own across both maps. A frame
+	// claiming a surface's cell would draw the wall's picture in the
+	// doorway (#1127, #1054).
+	void loaderRefusesAnOverlayWearingASurfacesCell(
 		smoke::Context const& context)
 	{
 		using smoke::require;
-		for (std::string const name : { "doorframe-room-1r-L0-V1",
-				"doorframe-corridor-2t-R0-V12", "room-V1", "frame-V0" })
-		{
-			auto const refusal = loadRefusal(context, "overlay-" + name,
-				overlayTilesetYaml(name));
-			require(refusal.find(name) != std::string::npos
-					&& refusal.find("reserves") != std::string::npos,
-				"An overlay named '" + name + "' was accepted, though `-Vn` is "
-				"the derivation's shape: " + refusal);
-			require(refusal.find("sector overlay") != std::string::npos,
-				"The refusal of '" + name + "' does not say which kind of tile it "
-				"refused: " + refusal);
-		}
-		// A name merely near the shape is nobody's. The reservation is `-V`
-		// followed by digits and nothing else, and widening it would refuse
-		// frames that have always loaded.
-		for (std::string const name : { "doorframe-room-1r-L0", "doorframe-VX",
-				"doorframe-room-1r-L0-V1x", "doorframe--V" })
-		{
-			require(loadRefusal(context, "overlay-" + name,
-					overlayTilesetYaml(name)).empty(),
-				"An overlay named '" + name + "' was refused though it does not "
-				"have the reserved shape");
-		}
+		auto const refusal = loadRefusal(context, "overlay-on-a-surface-cell",
+			overlayTilesetYaml("doorframe-room-1r-L0", {}, "[0, 0]"));
+		require(refusal.find("already occupies") != std::string::npos,
+			"An overlay placed on a cell a surface already holds was accepted: "
+			+ refusal);
 	}
 
 	// The install routes a `boundary-` prefix to the boundary map before
@@ -1421,105 +1405,137 @@ namespace
 	}
 
 	// The per-type count is what a caller sizes a swatch strip from, so it
-	// answers from what the base sprite declared rather than from a constant
-	// the caller would have to keep in step with the tileset.
-	void variantFamiliesAreDerivedAndReported(smoke::Context const& context)
+	// answers from the `-Vn` names the sheet authors rather than from a
+	// constant the caller would have to keep in step with the tileset.
+	void variantFamiliesAreReadFromTheAuthoredNames(smoke::Context const& context)
 	{
 		using smoke::require;
 		auto const atlas = installNewSectorAtlas(context);
 		for (auto const& name : kSurfaces)
 			require(atlas.variantCount(name) == 3,
 				"'" + name + "' reports no family of three on the installed atlas");
-		// A derived tile is not the base of a family, so it holds no count
-		// of its own; answering 3 there would invite a family under a family.
+		// A variant is not the base of a family, so it holds no count of
+		// its own; answering 3 there would invite a family under a family.
 		require(atlas.variantCount("corridor-V1") == 0,
-			"A derived tile reported a family of its own");
+			"A variant reported a family of its own");
 		require(atlas.variantCount("nope") == 0,
 			"An unknown kind reported a family");
 		// The same number reaches a caller that never held the set.
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "corridor") == 3,
-			"The installed-atlas query does not report the declared count");
+			"The installed-atlas query does not report the authored count");
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "corridor-V1") == 0,
-			"The installed-atlas query reports a count for a derived tile");
+			"The installed-atlas query reports a count for a variant");
 	}
 
-	// A family that runs past the right edge of the declared sheet describes
-	// a tile no cell exists for. The sheet cannot show what was asked, and a
-	// sheet that quietly stopped short of the count is worse than a load
-	// that says so: the author would ship believing there were four.
-	void loaderRefusesAFamilyThatRunsPastTheSheet(smoke::Context const& context)
+	// A cell outside the declared sheet describes a tile no cell exists
+	// for. The sheet cannot show what was asked, and a sheet that quietly
+	// stopped short of what was authored is worse than a load that says so:
+	// the author would ship believing the tile was there.
+	void loaderRefusesACellOutsideTheDeclaredSheet(smoke::Context const& context)
 	{
 		using smoke::require;
-		// Twelve sheet columns, numbered 0 to 11. The twelve lanes fill
-		// them, and the last family - the tenth sprite, in column 9 - that
-		// declares three variants wants a column 12 the sheet does not have.
-		auto const refusal = loadRefusal(context, "family-past-the-sheet",
-			familyTilesetYaml(3, 12));
-		require(refusal.find("run past the right edge") != std::string::npos,
-			"A family running past the last declared column was accepted: "
-			+ refusal);
+		// Ten families of four plus the two flat surfaces need 42 columns.
+		// Give the sheet 41 and the last variant lands on a column that is
+		// not there.
+		auto const refusal = loadRefusal(context, "cell-outside-the-sheet",
+			familyTilesetYaml(3, 41));
+		require(refusal.find("outside the declared sheet") != std::string::npos,
+			"A sprite placed outside the declared sheet was accepted: " + refusal);
+		require(refusal.find("41 x 1") != std::string::npos,
+			"The refusal must name the sheet's extent in cells: " + refusal);
 	}
 
-	// The same set with room to stand loads, and every derived tile lands
-	// where the rule puts it: its base's row, one authored tile width per
-	// step across, with the base's content, offset and drawn size
-	// carried through untouched.
-	void loaderDerivesEachVariantOfAFamilyThatFits(smoke::Context const& context)
+	// Every authored variant lands where it authored, with its base's
+	// content, offset and drawn size carried through untouched.
+	void loaderReadsEachVariantAtItsAuthoredCell(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const path = context.temporaryRoot() / "family-fits.tileset.yaml";
-		std::ofstream out(path, std::ios::binary | std::ios::trunc);
-		out << familyTilesetYaml(3, 13);
-		out.close();
-		require(bool(out), "Could not write the fixture tileset: " + path.string());
-		auto const loaded = SectorTileset::load(path);
+		auto const loaded = SectorTileset::load(
+			writeTileset(context, "family-fits", familyTilesetYaml(3, 42)));
 		require(loaded.surfaces.size()
 				== kSurfaces.size() * 4 + kFlatSurfaces.size(),
-			"A conforming family set did not load forty-two tiles");
+			"A conforming family set did not load forty-two tiles: "
+				+ std::to_string(loaded.surfaces.size()));
+		int expectedColumn = 0;
 		for (auto const& name : kSurfaces)
 		{
 			auto const& base = loaded.tiles.at(name);
+			require(base.region.x == expectedColumn * 128,
+				"'" + name + "' does not resolve at the cell it authored");
 			require(loaded.variantCount(name) == 3,
 				"'" + name + "' reports no count after a load that declared three");
+			++expectedColumn;
 			for (int step = 1; step <= 3; ++step)
 			{
 				auto const variant = name + "-V" + std::to_string(step);
-				require(loaded.tiles.count(variant), variant + " was not derived");
-				auto const& derived = loaded.tiles.at(variant);
-				require(derived.region.y == base.region.y,
-					variant + " left its base's row");
-				require(derived.region.x == base.region.x + step * 128,
-					variant + " is not one authored tile width per step across "
-					"from its base");
-				require(derived.region.width == base.region.width
-						&& derived.region.height == base.region.height,
+				require(loaded.tiles.count(variant), variant + " was not loaded");
+				auto const& loadedVariant = loaded.tiles.at(variant);
+				require(loadedVariant.region.x == expectedColumn * 128
+						&& loadedVariant.region.y == 0,
+					variant + " does not resolve at the cell it authored");
+				require(loadedVariant.region.width == base.region.width
+						&& loadedVariant.region.height == base.region.height,
 					variant + " cuts different content than its base cuts");
-				require(derived.offset.x == base.offset.x
-						&& derived.offset.y == base.offset.y
-						&& derived.drawnSize.x == base.drawnSize.x
-						&& derived.drawnSize.y == base.drawnSize.y,
+				require(loadedVariant.offset.x == base.offset.x
+						&& loadedVariant.offset.y == base.offset.y
+						&& loadedVariant.drawnSize.x == base.drawnSize.x
+						&& loadedVariant.drawnSize.y == base.drawnSize.y,
 					variant + " did not inherit its base's render semantics");
+				++expectedColumn;
 			}
 		}
 	}
 
-	// A hand-authored name inside a derived family's own space is the one
-	// way the derivation could be contradicted. It is refused by name
-	// rather than shadowed by whichever of the two a map happened to keep.
-	void loaderRefusesAVariantNameAuthoredBesideItsFamily(
+	// A variant that re-declares its base's geometry is refused rather than
+	// quietly overridden, and a `-Vn` whose base is absent is refused too -
+	// the name promises an inheritance the sheet does not supply (#1127).
+	void loaderRefusesAVariantThatRepeatsItsBaseGeometry(
 		smoke::Context const& context)
 	{
 		using smoke::require;
-		auto yaml = familyTilesetYaml(1, 12);
-		yaml += "  corridor-V1:\n"
-			"    cell: [11, 0]\n"
-			"    content: [0, 0, 128, 320]\n"
-			"    offset: [0.0, 0.0]\n"
-			"    drawn_size: [1.0, 1.0]\n";
-		auto const refusal = loadRefusal(context, "authored-beside-family", yaml);
-		require(refusal.find("corridor-V1") != std::string::npos
-				&& refusal.find("reserves") != std::string::npos,
-			"A hand-authored name inside a derived family was accepted: " + refusal);
+		auto const repeat = loadRefusal(context, "variant-repeats-geometry",
+			familyTilesetYaml(0, 13) + "  corridor-V1:\n"
+				"    cell: [12, 0]\n"
+				"    content: [0, 0, 128, 320]\n");
+		require(repeat.find("corridor-V1") != std::string::npos
+				&& repeat.find("does not own") != std::string::npos,
+			"A variant re-declaring its base's geometry was accepted: " + repeat);
+		auto const orphan = loadRefusal(context, "orphan-variant",
+			familyTilesetYaml(0, 13) + "  plinth-V1:\n"
+			"    cell: [12, 0]\n");
+		require(orphan.find("does not author") != std::string::npos,
+			"A `-Vn` sprite whose base is absent was accepted: " + orphan);
+	}
+
+	// A family is one level deep: `room-V1-V1` would inherit from a sprite
+	// that is itself an echo.
+	void loaderRefusesAVariantOfAVariant(smoke::Context const& context)
+	{
+		using smoke::require;
+		auto const refusal = loadRefusal(context, "nested-family",
+			familyTilesetYaml(1, 23) + "  room-V1-V1:\n"
+			"    cell: [22, 0]\n");
+		require(refusal.find("one level deep") != std::string::npos,
+			"A variant of a variant was accepted: " + refusal);
+	}
+
+	// The overlay map speaks no variant vocabulary. `-Vn` is an ordinary
+	// name there because nothing derives one, so nothing can collide with
+	// it; what the map does refuse is the `variants` key, which needs a
+	// base to descend from and has none (#1069, #1127).
+	void loaderTreatsAVariantNameOnAnOverlayAsAnOrdinaryName(
+		smoke::Context const& context)
+	{
+		using smoke::require;
+		for (std::string const name : { "doorframe-room-1r-L0-V1",
+				"doorframe-corridor-2t-R0-V12", "room-V1", "frame-V0" })
+			require(loadRefusal(context, "overlay-" + name,
+					overlayTilesetYaml(name)).empty(),
+				"An overlay named '" + name + "' was refused though the overlay "
+				"map speaks no variant vocabulary and reserves no name shape");
+		// What the overlay map does refuse is the count key, which needs a
+		// base to descend from and has none; that refusal is its own check,
+		// `loaderRefusesVariantsOnAnOverlay`.
 	}
 
 	// `variants` means "a family descends from this sprite". Written on the
@@ -1606,8 +1622,11 @@ void render_smoke::registerSectorAtlas(std::vector<smoke::Check>& checks)
 	checks.push_back({ "sectorAtlasNew/loaderRefusesVariantsOnAnOverlay",
 		isolated<loaderRefusesVariantsOnAnOverlay> });
 	checks.push_back({
-		"sectorAtlasNew/loaderRefusesAnOverlayNamedLikeADerivedVariant",
-		isolated<loaderRefusesAnOverlayNamedLikeADerivedVariant> });
+		"sectorAtlasNew/loaderTreatsAVariantNameOnAnOverlayAsAnOrdinaryName",
+		isolated<loaderTreatsAVariantNameOnAnOverlayAsAnOrdinaryName> });
+	checks.push_back({
+		"sectorAtlasNew/loaderRefusesAnOverlayWearingASurfacesCell",
+		isolated<loaderRefusesAnOverlayWearingASurfacesCell> });
 	checks.push_back({
 		"sectorAtlasNew/loaderRefusesAnOverlayWearingTheBoundaryPrefix",
 		isolated<loaderRefusesAnOverlayWearingTheBoundaryPrefix> });
@@ -1626,14 +1645,16 @@ void render_smoke::registerSectorAtlas(std::vector<smoke::Check>& checks)
 		isolated<loaderRefusesASurfaceOffsetFromItsCell> });
 	checks.push_back({ "sectorAtlasNew/loaderAcceptsAConformingSet",
 		isolated<loaderAcceptsAConformingSet> });
-	checks.push_back({ "sectorAtlasNew/variantFamiliesAreDerivedAndReported",
-		isolated<variantFamiliesAreDerivedAndReported> });
-	checks.push_back({ "sectorAtlasNew/loaderRefusesAFamilyThatRunsPastTheSheet",
-		isolated<loaderRefusesAFamilyThatRunsPastTheSheet> });
-	checks.push_back({ "sectorAtlasNew/loaderDerivesEachVariantOfAFamilyThatFits",
-		isolated<loaderDerivesEachVariantOfAFamilyThatFits> });
-	checks.push_back({ "sectorAtlasNew/loaderRefusesAVariantNameAuthoredBesideItsFamily",
-		isolated<loaderRefusesAVariantNameAuthoredBesideItsFamily> });
+	checks.push_back({ "sectorAtlasNew/variantFamiliesAreReadFromTheAuthoredNames",
+		isolated<variantFamiliesAreReadFromTheAuthoredNames> });
+	checks.push_back({ "sectorAtlasNew/loaderRefusesACellOutsideTheDeclaredSheet",
+		isolated<loaderRefusesACellOutsideTheDeclaredSheet> });
+	checks.push_back({ "sectorAtlasNew/loaderReadsEachVariantAtItsAuthoredCell",
+		isolated<loaderReadsEachVariantAtItsAuthoredCell> });
+	checks.push_back({ "sectorAtlasNew/loaderRefusesAVariantThatRepeatsItsBaseGeometry",
+		isolated<loaderRefusesAVariantThatRepeatsItsBaseGeometry> });
+	checks.push_back({ "sectorAtlasNew/loaderRefusesAVariantOfAVariant",
+		isolated<loaderRefusesAVariantOfAVariant> });
 	checks.push_back({ "sectorAtlasNew/loaderRefusesVariantsWrittenOnTheFile",
 		isolated<loaderRefusesVariantsWrittenOnTheFile> });
 	checks.push_back({ "sectorAtlasNew/loaderRefusesVariantFamiliesInTheOldFormat",

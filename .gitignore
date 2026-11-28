@@ -27,3 +27,4 @@ imgui.ini
 
 # High analysis build output (tools/high_analysis_build.sh)
 build-high-analysis*/
+Testing/

@@ -48,17 +48,22 @@ constexpr std::array<char const*, 12> kSectorSurfaces{ "room", "corridor",
 // express, so the loader refuses it rather than drawing something that
 // contradicts its own repeat.
 //
-// A variant family is derived by the shared grid rather than here. Each base
-// sprite's `variants: N` yields `-V1` .. `-VN` stepped across the base's
-// own row - `[corridor, corridor-V1, corridor-V2, corridor-V3]` reading
-// left to right - each inheriting the base's content rectangle, render
-// offset and drawn size. The author states the count
-// and the grid does the rest, so a variant's name and its position cannot
-// disagree with the family they belong to - and the object loader derives
-// the identical rule from the identical code rather than restating it
-// (#1038, #1053). The Sector sheet takes the `Across` axis so a family
-// occupies one row of four cells, which is what lets the whole set pack
-// near-square instead of standing four rows deep under one base row.
+// A variant family is read, not derived (#1127). Each `-Vn` sprite authors
+// its own cell and inherits its base's content rectangle, render offset and
+// drawn size, so `[corridor, corridor-V1, corridor-V2, corridor-V3]` is
+// four sprites the file placed itself and one base they all picture. The
+// base keeps its bare name and stays variant 0, so every tile name stays
+// addressable on its own, and the object loader reads the identical rule
+// from the identical code rather than restating it (#1038, #1053).
+//
+// What the loader does instead of deriving is refuse: a cell outside the
+// sheet, two sprites claiming one cell, a variant naming no base, a variant
+// re-declaring the geometry it inherits, and a `variants: N` the authored
+// `-Vn` names do not match are each a hard error at install time. The
+// Sector sheet happens to lay each family across one row of four cells, and
+// that stays exactly where it was - but it is now the author's placement
+// rather than the loader's rule, which is what lets it be moved without
+// moving this file.
 SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     YAML::Node const& root)
 {
@@ -94,11 +99,14 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
                 "repeat is per World cell");
     };
     auto const grid = loadAuthoredTileGrid(root, true, "sector surface",
-        AuthoredVariantFamilies::Derived, "sprites", true,
-        AuthoredVariantAxis::Across);
+        AuthoredVariantFamilies::Declared, "sprites");
     result.width = grid.width;
     result.height = grid.height;
-    // The grid hands back the base sprites and their derived variants in one
+    // The authored placement travels with the set: it is the fact the file
+    // states, and reading it back out is how a moved tile stays a moved
+    // tile with nothing to recompute (#1127).
+    result.cells = grid.cells;
+    // The grid hands back every sprite - bases and variants alike - in one
     // map, and every one of them is a surface: this format has no other kind
     // of tile in `sprites`. A variant inherits its base's offset and drawn
     // size, so the two checks below that a base passes its variants pass for
@@ -140,22 +148,41 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     auto const overlays = root["overlays"];
     if (overlays.IsDefined() && !overlays.IsNull())
     {
-        // The overlays derive nothing, and the `-Vn` shape is still the
-        // derivation's, because the derivation exists - in this same
-        // file's `sprites` map. `variantFamilies` says only that this map
-        // grows no family lane; `reserveVariantNames` is asked
-        // separately, so an overlay authored as `doorframe-room-1r-L0-V1`
-        // is refused rather than reading as a family nothing made, and a
-        // family declared later cannot be stopped by a name an author had
-        // already written (#1069). The axis is not passed here because
-        // nothing in this map derives along it.
+        // The overlays speak no variant vocabulary: `variantFamilies` is
+        // Refused, so a `variants` key on a frame is refused and a `-Vn`
+        // name is an ordinary name rather than a variant. Since #1127 no
+        // shape is reserved against a derivation that no longer happens,
+        // which is what the #1069 refusal was protecting - and a frame is
+        // never picked, so nothing reads a family into a frame's name.
         auto const overlayGrid = loadAuthoredTileGrid(root, true,
-            "sector overlay", AuthoredVariantFamilies::Refused, "overlays",
-            true);
+            "sector overlay", AuthoredVariantFamilies::Refused, "overlays");
         if (overlayGrid.width != grid.width || overlayGrid.height != grid.height)
             throw std::runtime_error("A sector tileset's overlays are authored "
                 "on the same sheet as its surfaces ('" + path.filename().string()
                 + "')");
+        // The sector format gives every tile a cell of its own, and the two
+        // maps share one sheet, so a cell claimed twice is one cell drawn
+        // twice and which picture wins would come down to draw order rather
+        // than to the artwork - a frame landing on a surface's cell would
+        // draw the wall's picture in the doorway. The shared loader checks
+        // the surfaces against themselves; the half that spans the two maps,
+        // and the overlay map's own half (which it reads in the vocabulary
+        // where cell-sharing is allowed), is checked here (#1127, #1054).
+        for (auto const& [overlayName, overlayCell] : overlayGrid.cells) {
+            auto const clash = std::find_if(result.cells.begin(),
+                result.cells.end(),
+                [&](auto const& entry) {
+                    return entry.second.column == overlayCell.column
+                        && entry.second.row == overlayCell.row;
+                });
+            if (clash != result.cells.end())
+                throw std::runtime_error("Sector overlay '" + overlayName
+                    + "' is placed at cell " + std::to_string(overlayCell.column)
+                    + ", " + std::to_string(overlayCell.row) + ", which '"
+                    + clash->first + "' already occupies on the same sheet ('"
+                    + path.filename().string() + "')");
+            result.cells.emplace(overlayName, overlayCell);
+        }
         for (auto const& [name, artwork] : overlayGrid.tiles) {
             requireFullCell(name, "Sector overlay", artwork);
             // One name, two kinds. Which map the draw would have found it in
@@ -177,10 +204,16 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
             result.overlays.emplace(name, artwork.region);
         }
     }
-    // The count is the author's own number, kept beside the base that stated
-    // it rather than counted back off the derived tiles, so a caller can ask
-    // how many variants a type declared (#1038).
     result.variantCounts = grid.variantCounts;
+    // The variant counts travel with the sheet rather than with the
+    // renderer's constants, because the count is the author's statement
+    // about the artwork and not the renderer's business (#1038). Since
+    // #1127 the count is answered from the authored `-Vn` sprites rather
+    // than from the number a base declared, so a swatch strip sizes itself
+    // off the pictures that exist. A caller that asks for a base with no
+    // family of its own gets zero, which is what "no variants" means and is
+    // not an error: the editor's swatch strip reads a zero as "draw the
+    // base alone" rather than as a missing tile.
     for (auto const* name : kSectorSurfaces)
         if (!result.surfaces.count(name))
             throw std::runtime_error("Missing sector surface: " + std::string(name));

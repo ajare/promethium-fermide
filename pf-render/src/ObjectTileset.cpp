@@ -33,38 +33,39 @@ ObjectTileset ObjectTileset::load(std::filesystem::path const& path)
     // same cell-and-content shape (#1017).
     //
     // A version 2 object sprite may declare a variant family, and the shared
-    // grid derives it: `variants: N` yields `-V1` .. `-VN` in the base's own
-    // column one row below the last, each inheriting the base's content
-    // rectangle, render offset and drawn size. That is the
+    // grid reads it: each `-Vn` sprite authors its own cell and inherits its
+    // base's content rectangle, render offset and drawn size. That is the
     // sector format's promise, kept here by the same code rather than by a
-    // second copy that could drift from it (#1053).
+    // second copy that could drift from it (#1053, #1127).
     //
-    // The version 1 object format does not take the key. It authors no render
-    // semantics at all - a v1 tile's drawn size is whatever its content
-    // rectangle measures over the grid - so a family stacked beneath such a
+    // The version 1 object format does not take the vocabulary at all. It
+    // authors no render semantics - a v1 tile's drawn size is whatever its
+    // content rectangle measures over the grid - so a family beneath such a
     // base is a family nobody sized, and the version 1 set is the legacy
-    // custom-theme shape that nothing new is authored in. Refused rather than
-    // quietly derived, because an author who wrote the key meant to gain the
-    // capability and would not have gained it.
+    // custom-theme shape that nothing new is authored in. Refused rather
+    // than quietly honoured, because an author who wrote the key meant to
+    // gain the capability and would not have gained it. And because v1
+    // speaks no variant vocabulary, a `-Vn` name in a v1 file is an
+    // ordinary name, so a legacy custom theme keeps a `door-V1` it may
+    // already be carrying (#1069).
     auto const variantFamilies = version >= 2
-        ? AuthoredVariantFamilies::Derived
+        ? AuthoredVariantFamilies::Declared
         : AuthoredVariantFamilies::Refused;
-    // The name reservation travels with the derivation, not with the key.
-    // A version 2 object file derives families in this very map, so `-Vn`
-    // is spoken for there; a version 1 file derives nothing anywhere, so no
-    // name shape belongs to anything and a legacy custom theme keeps a
-    // `door-V1` it may already be carrying (#1069).
     auto const grid = loadAuthoredTileGrid(root, version >= 2, "object sprite",
-        variantFamilies, "sprites", version >= 2);
+        variantFamilies, "sprites");
     result.width = grid.width;
     result.height = grid.height;
     result.sprites = grid.tiles;
     // The count travels with the sprites for the same reason the sector's
-    // does: a map of resolved regions cannot say that `door` declared three
+    // does: a map of resolved regions cannot say that `door` has three
     // variants, and anything that later sizes a strip of Door leaves from the
-    // set would rather size it from what was stated than from a constant
-    // (#1053).
+    // set would rather size it from the authored `-Vn` tiles than from a
+    // constant (#1053, #1127).
     result.variantCounts = grid.variantCounts;
+    // The authored placement travels with the set for the same reason the
+    // count does: it is the fact the file states, and reading it back out
+    // is how a moved tile stays a moved tile (#1127).
+    result.cells = grid.cells;
     // A version 2 set authors nothing for the Force Bridge, and is refused
     // if it tries. A bridge's span is continuous and arbitrary, so a fixed
     // tile would be stretched wrong at most lengths it is drawn at; the

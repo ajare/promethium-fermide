@@ -1,4 +1,5 @@
 #pragma once
+#include "AuthoredTileGrid.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
 #include <map>
@@ -21,6 +22,10 @@ struct ObjectTileset
     // not a base and holds no count of its own; a version 1 set declares no
     // families at all and so holds an empty map.
     std::map<std::string, int> variantCounts;
+    // Where each sprite authored itself on the sheet, keyed by name (#1127).
+    // Nothing computes these: they are the placement the file states, read
+    // straight through, which is what makes moving a tile a data edit.
+    std::map<std::string, AuthoredCell> cells;
     // Resolves every sprite's cell and content rectangle into image pixels using
     // the manifest's own authored tile grid. That grid need not be the World
     // cell - it only has to divide the image evenly (#1006).

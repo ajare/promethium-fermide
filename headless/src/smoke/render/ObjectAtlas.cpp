@@ -127,14 +127,19 @@ namespace
 		// is absent. Text rather than an int so a fixture can write `two`,
 		// `1.5` or `-1` and ask the loader which of them it notices (#1053).
 		std::string variants{};
+		// A variant authors its cell and nothing else - geometry comes from
+		// the base its name names - so a fixture that sets this writes only
+		// `cell`, which is the whole of what a `-Vn` sprite owns (#1127).
+		bool cellOnly{ false };
 	};
 
 	std::string v2Block(V2Sprite const& sprite)
 	{
 		std::ostringstream out;
 		out << "  " << sprite.name << ":\n"
-			<< "    cell: [" << sprite.column << ", " << sprite.row << "]\n"
-			<< "    content: [" << sprite.x << ", " << sprite.y << ", "
+			<< "    cell: [" << sprite.column << ", " << sprite.row << "]\n";
+		if (sprite.cellOnly) return out.str();
+		out << "    content: [" << sprite.x << ", " << sprite.y << ", "
 			<< sprite.width << ", " << sprite.height << "]\n";
 		if (!sprite.variants.empty())
 			out << "    variants: " << sprite.variants << "\n";
@@ -191,6 +196,18 @@ namespace
 		sprite.x = 0; sprite.y = 0; sprite.width = 32; sprite.height = 8;
 		sprite.offsetX = "0"; sprite.offsetY = "-0.2";
 		sprite.drawnWidth = "1"; sprite.drawnHeight = "0.2";
+		return sprite;
+	}
+
+	// A variant sprite as the file writes it: a name and a cell, and nothing
+	// else. The geometry it draws with comes from its base.
+	V2Sprite variantOf(std::string const& baseName, int index, int column, int row)
+	{
+		V2Sprite sprite;
+		sprite.name = baseName + "-V" + std::to_string(index);
+		sprite.column = column;
+		sprite.row = row;
+		sprite.cellOnly = true;
 		return sprite;
 	}
 
@@ -477,39 +494,43 @@ namespace
 	// and still claim a variant below itself is row 1.
 	int const kSheetRows = kImageHeight / kTileHeight;
 
-	// `variants: N` on a base sprite yields `-V1` .. `-VN` directly beneath
-	// it, each one the base's own rectangle stepped down the sheet by one
-	// authored tile height per step. Everything the variant draws - the
-	// content it cuts, the offset it draws at, the size it draws at,
-	// whether it takes a tint - is its base's, unchanged, because adding a
-	// variant is a picture decision and never a re-declaration of geometry.
-	void variantFamiliesAreDerivedBeneathTheirBase(smoke::Context const& context)
+	// A variant authors its cell and nothing else. Everything it draws with -
+	// the content it cuts, the offset it draws at, the size it draws at,
+	// whether it takes a tint - comes from the base its own name names,
+	// because adding a variant is a picture decision and never a
+	// re-declaration of geometry. The cell is the variant's own, and can be
+	// anywhere on the sheet: nothing about where it sits is computed (#1127).
+	void variantFamiliesAreReadFromTheirAuthoredCells(smoke::Context const& context)
 	{
 		using smoke::require;
 		auto base = slab();
 		base.column = 1;
 		base.variants = "2";
-		auto const tiles = loadV2Fixture(context, "v2-variants", { base });
+		// Placed away from each other and away from any lane a derivation
+		// would have chosen, so the test cannot pass by coincidence with a
+		// rule that no longer exists.
+		auto const tiles = loadV2Fixture(context, "v2-variants", {
+			base, variantOf("slab", 1, 4, 2), variantOf("slab", 2, 0, 1) });
 		require(tiles.sprites.size() == 3,
 			"A base declaring two variants did not load three sprites: "
 				+ std::to_string(tiles.sprites.size()));
 		auto const& parent = tiles.sprites.at("slab");
+		int const placed[][2] = { { 4, 2 }, { 0, 1 } };
 		for (int step = 1; step <= 2; ++step)
 		{
 			auto const variant = "slab-V" + std::to_string(step);
-			require(tiles.sprites.count(variant), variant + " was not derived");
-			auto const& derived = tiles.sprites.at(variant);
-			require(derived.region.x == parent.region.x,
-				variant + " left its base's column");
-			require(derived.region.y == parent.region.y + step * kTileHeight,
-				variant + " is not one authored tile height per step below its base");
-			require(derived.region.width == parent.region.width
-					&& derived.region.height == parent.region.height,
+			require(tiles.sprites.count(variant), variant + " was not loaded");
+			auto const& loaded = tiles.sprites.at(variant);
+			require(loaded.region.x == placed[step - 1][0] * kTileWidth
+					&& loaded.region.y == placed[step - 1][1] * kTileHeight,
+				variant + " does not resolve at the cell it authored");
+			require(loaded.region.width == parent.region.width
+					&& loaded.region.height == parent.region.height,
 				variant + " cuts different content than its base cuts");
-			require(derived.offset.x == parent.offset.x
-					&& derived.offset.y == parent.offset.y
-					&& derived.drawnSize.x == parent.drawnSize.x
-					&& derived.drawnSize.y == parent.drawnSize.y,
+			require(loaded.offset.x == parent.offset.x
+					&& loaded.offset.y == parent.offset.y
+					&& loaded.drawnSize.x == parent.drawnSize.x
+					&& loaded.drawnSize.y == parent.drawnSize.y,
 				variant + " did not inherit its base's render semantics");
 		}
 		// The count the author stated is kept with the base that stated it,
@@ -518,10 +539,15 @@ namespace
 		require(tiles.variantCounts.size() == 1
 				&& tiles.variantCounts.at("slab") == 2,
 			"The declared count was not kept with the base that declared it");
-		// A derived tile is not the base of a family, so it holds no count
-		// of its own; answering 2 there would invite a family under a family.
+		// A variant is not the base of a family, so it holds no count of
+		// its own; answering 2 there would invite a family under a family.
 		require(!tiles.variantCounts.count("slab-V1"),
-			"A derived tile reported a family of its own");
+			"A variant reported a family of its own");
+		// The authored placement is readable back out of the grid, which is
+		// what makes a moved tile a moved tile with nothing to recompute.
+		require(tiles.cells.at("slab-V1").column == 4
+				&& tiles.cells.at("slab-V1").row == 2,
+			"The authored cell was not readable back out of the grid");
 	}
 
 	// A base may declare no family at all, and a family of zero is the same
@@ -536,43 +562,52 @@ namespace
 		zero.variants = "0";
 		auto const none = loadV2Fixture(context, "v2-zero-variants", { zero });
 		require(none.sprites.size() == 1,
-			"A base declaring zero variants derived a tile anyway");
+			"A base declaring zero variants loaded a tile anyway");
 		require(none.variantCounts.count("slab")
 				&& none.variantCounts.at("slab") == 0,
 			"A declared count of zero was not recorded as the statement it is");
 	}
 
-	// `-Vn` is the derivation's own vocabulary. A sprite authored under one
-	// of those names would collide with whatever the rule derives, and which
-	// of the two won would come down to file order, so the name is refused
-	// before anything is derived - which is what stops a tile silently
-	// drawing as something else.
-	void aVariantNameAuthoredBesideItsFamilyIsRefused(
+	// A variant that re-declares its base's geometry is refused rather than
+	// silently overridden, because the disagreement says the author meant
+	// something the file does not carry. And a `-Vn` whose base is absent
+	// inherits from nothing, so it is refused too - the name promises an
+	// inheritance the sheet does not supply (#1127).
+	void aVariantThatRepeatsItsBaseGeometryIsRefused(
 		smoke::Context const& context)
 	{
 		using smoke::require;
 		auto base = slab();
-		base.column = 0;
 		base.variants = "1";
-		auto authored = slab();
-		authored.name = "slab-V1";
-		authored.column = 2;
-		auto const reason = v2Refusal(context, "v2-authored-beside-family",
-			{ base, authored }, "a `-Vn` name authored beside its own family");
+		auto repeat = slab();
+		repeat.name = "slab-V1";
+		repeat.column = 2;
+		auto const reason = v2Refusal(context, "v2-variant-repeats-geometry",
+			{ base, repeat }, "a variant re-declaring its base's geometry");
 		require(reason.find("slab-V1") != std::string::npos
-				&& reason.find("reserves") != std::string::npos,
-			"A hand-authored name inside a derived family was accepted: " + reason);
-		// The same name authored where no family is declared is refused too:
-		// the reservation is the whole `-Vn` shape, not just the cells one
-		// family happens to occupy, because a second family could be declared
-		// beside it in the next edit.
-		auto orphan = slab();
-		orphan.name = "slab-V1";
-		require(rawRefusal(context, "v2-orphan-variant-name",
-				"version: 2\nimage: invented.png\nsize: [192, 120]\n"
-				"tile_size: [32, 40]\nsprites:\n" + v2Block(orphan))
-				.find("reserves") != std::string::npos,
-			"A `-Vn` name authored with no family beside it was accepted");
+				&& reason.find("does not own") != std::string::npos,
+			"A variant re-declaring its base's geometry was accepted: " + reason);
+		auto orphan = variantOf("slab", 1, 2, 2);
+		require(v2Refusal(context, "v2-orphan-variant", { orphan },
+				"a `-Vn` sprite with no base authored")
+				.find("does not author") != std::string::npos,
+			"A `-Vn` sprite whose base is absent was accepted");
+	}
+
+	// A family is one level deep. `slab-V1-V1` would inherit from a sprite
+	// that is itself an echo, and an echo of an echo is how a sheet ends up
+	// with tiles nobody drew.
+	void aVariantOfAVariantIsRefused(smoke::Context const& context)
+	{
+		using smoke::require;
+		auto base = slab();
+		base.variants = "1";
+		auto nested = variantOf("slab-V1", 1, 2, 2);
+		auto const reason = v2Refusal(context, "v2-nested-family",
+			{ base, variantOf("slab", 1, 1, 1), nested },
+			"a variant of a variant");
+		require(reason.find("one level deep") != std::string::npos,
+			"A variant of a variant was accepted: " + reason);
 	}
 
 	// The count is the whole of the author's statement about a family, so
@@ -609,46 +644,52 @@ namespace
 			"A negative `variants` count was not refused as one: " + reason);
 	}
 
-	// A family that runs past the bottom of the declared sheet describes a
-	// tile no cell exists for. The refusal names the base's row and the
-	// sheet's row count, because "it does not fit" without both numbers is
-	// not something an author can act on.
-	void aFamilyThatRunsPastTheSheetIsRefused(smoke::Context const& context)
+	// A cell outside the declared sheet resolves to nothing, and a sheet
+	// that quietly stops short of what was authored is the silent failure a
+	// refusal is here to avoid. The refusal names the cell and the sheet's
+	// extent, because "it does not fit" without both numbers is not
+	// something an author can act on.
+	void aCellOutsideTheDeclaredSheetIsRefused(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto base = slab();
-		base.row = kSheetRows - 1;
-		base.variants = "1";
-		auto const reason = v2Refusal(context, "v2-family-past-the-sheet",
-			{ base }, "a family descending past the last declared row");
-		require(reason.find("run past the bottom") != std::string::npos,
-			"A family descending past the last declared row was accepted: "
-				+ reason);
-		require(reason.find("row " + std::to_string(kSheetRows - 1) + " of "
+		auto off = slab();
+		off.row = kSheetRows;
+		auto const reason = v2Refusal(context, "v2-cell-past-the-sheet", { off },
+			"a sprite placed past the last declared row");
+		require(reason.find("outside the declared sheet") != std::string::npos,
+			"A sprite placed past the last declared row was accepted: " + reason);
+		require(reason.find(std::to_string(kImageWidth / kTileWidth) + " x "
 					+ std::to_string(kSheetRows))
 				!= std::string::npos,
-			"The refusal must name the base's row and the sheet's row count: "
-				+ reason);
-		// The boundary is inclusive of the last row: a base at row 0 of a
-		// three-row sheet may claim rows 1 and 2, and no further.
-		auto fills = slab();
-		fills.variants = std::to_string(kSheetRows - 1);
-		require(loadV2Fixture(context, "v2-family-fills-the-sheet", { fills })
-				.sprites.size() == static_cast<std::size_t>(kSheetRows),
-			"A family filling the sheet down to its last row was not accepted");
-		auto over = slab();
-		over.variants = std::to_string(kSheetRows);
-		require(v2Refusal(context, "v2-family-one-row-over", { over },
-				"a family one row past the last row")
-				.find("run past the bottom") != std::string::npos,
-			"A family one row past the last row was accepted");
+			"The refusal must name the sheet's extent in cells: " + reason);
+		auto const lastRow = kSheetRows - 1;
+		auto last = slab();
+		last.row = lastRow;
+		require(loadV2Fixture(context, "v2-cell-last-row", { last })
+				.sprites.size() == 1,
+			"A sprite on the sheet's last row was not accepted");
+	}
+
+	// Two sprites reaching for one cell draw over each other, and which of
+	// them wins comes down to draw order rather than to the artwork.
+	void twoSpritesClaimingOneCellAreRefused(smoke::Context const& context)
+	{
+		using smoke::require;
+		auto first = slab();
+		auto second = slab();
+		second.name = "plinth";
+		auto const reason = v2Refusal(context, "v2-two-sprites-one-cell",
+			{ first, second }, "two sprites claiming one cell");
+		require(reason.find("plinth") != std::string::npos
+				&& reason.find("already occupies") != std::string::npos,
+			"Two sprites claiming one cell were accepted: " + reason);
 	}
 
 	// The version 1 object format takes no family. It authors no render
 	// semantics at all - a v1 tile's drawn size is whatever its content
-	// rectangle measures over the grid - so a family stacked beneath such a
-	// base is a family nobody sized, and the refusal says so rather than
-	// deriving something the format cannot describe (#1053).
+	// rectangle measures over the grid - so a family beneath such a base is
+	// a family nobody sized, and the refusal says so rather than accepting
+	// a key the format cannot describe (#1053).
 	void theVersionOneObjectFormatRefusesVariantFamilies(
 		smoke::Context const& context)
 	{
@@ -658,9 +699,9 @@ namespace
 		require(!reason.empty(),
 			"A version 1 object sprite declaring a variant family was accepted");
 		require(reason.find("door") != std::string::npos
-				&& reason.find("does not derive") != std::string::npos,
-			"The refusal must name the sprite and say the format derives no "
-			"families: " + reason);
+				&& reason.find("does not speak") != std::string::npos,
+			"The refusal must name the sprite and say the format does not speak "
+			"the vocabulary: " + reason);
 		// The same version 1 file without the key still loads, so the refusal
 		// is the key and not the shape around it.
 		auto const without = rawRefusal(context, "v1-no-variants",
@@ -670,11 +711,11 @@ namespace
 			"taken out of it: " + without);
 	}
 
-	// The version 1 object format has no derivation anywhere, so the `-Vn`
-	// shape belongs to nothing in it and is not reserved. The reservation
-	// travels with the derivation, not with the shape on its own: hoisting
-	// it out unconditionally would have refused a legacy custom theme that
-	// was never in the derivation's way (#1069).
+	// The version 1 object format speaks no variant vocabulary, so the
+	// `-Vn` shape means nothing in it and is not reserved. Nothing derives
+	// those names, so nothing can collide with them: a legacy custom theme
+	// is free to call a tile `door-V1` and have it be just a tile (#1069,
+	// #1127).
 	void theVersionOneObjectFormatReservesNoVariantNames(
 		smoke::Context const& context)
 	{
@@ -683,7 +724,7 @@ namespace
 			v1SheetWithADerivedShapeName());
 		require(reason.empty(),
 			"A version 1 object sprite wearing a `-Vn` name was refused, though "
-			"the version 1 format derives no family anywhere and reserves no "
+			"the version 1 format speaks no variant vocabulary and reserves no "
 			"name shape: " + reason);
 	}
 }
@@ -702,18 +743,22 @@ void render_smoke::registerObjectAtlas(std::vector<smoke::Check>& checks)
 		isolated<nonFiniteRenderOffsetIsRefused> });
 	checks.push_back({ "objectAtlas/drawnSizeThatDoesNotFitTheImageIsRefused",
 		isolated<drawnSizeThatDoesNotFitTheImageIsRefused> });
-	checks.push_back({ "objectAtlas/variantFamiliesAreDerivedBeneathTheirBase",
-		isolated<variantFamiliesAreDerivedBeneathTheirBase> });
+	checks.push_back({ "objectAtlas/variantFamiliesAreReadFromTheirAuthoredCells",
+		isolated<variantFamiliesAreReadFromTheirAuthoredCells> });
 	checks.push_back({ "objectAtlas/aBaseWithNoDeclaredFamilyStandsAlone",
 		isolated<aBaseWithNoDeclaredFamilyStandsAlone> });
-	checks.push_back({ "objectAtlas/aVariantNameAuthoredBesideItsFamilyIsRefused",
-		isolated<aVariantNameAuthoredBesideItsFamilyIsRefused> });
+	checks.push_back({ "objectAtlas/aVariantThatRepeatsItsBaseGeometryIsRefused",
+		isolated<aVariantThatRepeatsItsBaseGeometryIsRefused> });
+	checks.push_back({ "objectAtlas/aVariantOfAVariantIsRefused",
+		isolated<aVariantOfAVariantIsRefused> });
 	checks.push_back({ "objectAtlas/aVariantCountThatIsNotAWholeNumberIsRefused",
 		isolated<aVariantCountThatIsNotAWholeNumberIsRefused> });
 	checks.push_back({ "objectAtlas/aNegativeVariantCountIsRefused",
 		isolated<aNegativeVariantCountIsRefused> });
-	checks.push_back({ "objectAtlas/aFamilyThatRunsPastTheSheetIsRefused",
-		isolated<aFamilyThatRunsPastTheSheetIsRefused> });
+	checks.push_back({ "objectAtlas/aCellOutsideTheDeclaredSheetIsRefused",
+		isolated<aCellOutsideTheDeclaredSheetIsRefused> });
+	checks.push_back({ "objectAtlas/twoSpritesClaimingOneCellAreRefused",
+		isolated<twoSpritesClaimingOneCellAreRefused> });
 	checks.push_back({ "objectAtlas/theVersionOneObjectFormatRefusesVariantFamilies",
 		isolated<theVersionOneObjectFormatRefusesVariantFamilies> });
 	checks.push_back({ "objectAtlas/theVersionOneObjectFormatReservesNoVariantNames",

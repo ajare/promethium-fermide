@@ -61,83 +61,107 @@ that far below the floor line of the cell it was authored in.
 
 ## Variant families
 
-A version 2 object sprite may declare a variant family with one number:
+Every sprite authors its own cell, base and variant alike. A version 2 object
+sprite declares how many variants its type has, and each variant is its own
+sprite carrying the one key it owns:
 
 ```yaml
-  door:
+  door-L0:
     cell: [0, 0]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+
+  door-L0-V1:
+    cell: [0, 1]
+
+  door-L0-V2:
+    cell: [0, 2]
+
+  door-L0-V3:
+    cell: [0, 3]
 ```
 
-That count is the whole of what is authored about the family. The loader expands
-it into `-V1` .. `-VN`, each in the base's own column one row below the tile
-above it - `-V1` directly beneath the base, `-VN` N rows down - and each
-inheriting the base's content rectangle, render offset and drawn size (#1053). Adding a variant is a picture decision and never a re-declaration
-of geometry, so a variant cannot be given art that does not line up with the base
-it is a variant of, and no author writes a name or a cell that the rule could
-contradict. The base keeps its bare name and stays variant 0, so every tile name
-that existed before families still means what it meant.
+A `-Vn` sprite belongs to the base its own name names, and inherits that base's
+content rectangle, render offset and drawn size. It authors its cell and nothing
+else. The cell can be anywhere on the sheet: nothing about where a variant sits
+is computed, which is what makes repositioning artwork a tileset edit and a
+regeneration rather than a code change (#1127). The variant carries one key
+each because geometry is inherited by name - yaml-cpp does not implement YAML
+merge keys, so `<<: *anchor` parses as a literal `<<` and anchors cannot carry
+the inheritance.
+
+`variants: N` is a count declaration, not a placement rule. It is checked
+against the authored `-Vn` names and constrains nothing about where they sit.
+The base keeps its bare name and stays variant 0, so every tile name that
+existed before families still means what it meant.
 
 This is the promise the sector tileset format has made since #1038, kept by the
-same code rather than by a second copy of it. The naming, the placement, the
-sheet-fit check and the refusals all live in `pf-render/src/AuthoredTileGrid.cpp`,
-which both loaders read through; each loader only says whether the format it is
-reading derives families. The Object, Agent and Furniture atlases are all written
+same code rather than by a second copy of it. The naming, the inheritance and
+the refusals all live in `pf-render/src/AuthoredTileGrid.cpp`, which both
+loaders read through; each loader only says whether the format it is reading
+speaks variant families. The Object, Agent and Furniture atlases are all written
 in the object format and all take the capability with it, and their generators
-derive the same tiles under the same refusals - which matters because the install
+read the same tiles under the same refusals - which matters because the install
 pairs from the manifest inward, so a family the sheet showed but the manifest
 left out is a family nothing installs.
 
 What the format refuses, at load:
 
-- **A family that runs past the bottom of the declared sheet.** `-Vn` sits at
-  `baseRow + n`, so a count reaching past the last row describes a tile no cell
-  exists for. The refusal names the base's row and the sheet's row count,
-  because "it does not fit" without both numbers is not something an author can
-  act on.
+- **A cell outside the declared sheet.** It resolves to nothing, and the
+  refusal names the cell and the sheet's extent in cells, because "it does not
+  fit" without both numbers is not something an author can act on.
+- **Two sprites claiming one cell.** They draw over each other, and which of
+  them wins would come down to draw order rather than to the artwork.
+- **A `-Vn` whose base the sheet does not author.** The name promises an
+  inheritance the file does not supply.
+- **A variant of a variant.** `door-L0-V1-V1` would inherit from a sprite that
+  is itself an echo; a family is one level deep.
+- **A variant re-declaring inherited geometry.** A `door-L0-V1` that authors
+  its own `drawn_size` draws at a size its base never had, and the two stop
+  being pictures of one thing.
 - **A count that is not a whole number.** `two`, `1.5`, `true` and `[1]` are not
   the author stating a count, and rounding one into a family - or dropping one -
-  is the loader inventing what the file did not say. A negative count describes a
-  family climbing above its base, which is not what the column means.
-- **A `-Vn` name authored beside a family.** That name is the derivation's to
-  give. A hand-authored `door-V1` would collide with the derived tile, and which
-  of the two won would come down to file order. The reservation covers the whole
-  `-Vn` shape rather than only the cells one family happens to occupy, because a
-  second family could be declared beside it in the next edit. It follows the
-  derivation rather than the map being read, so it holds for the overlays of a
-  sector file that derives in its other map as much as it does here - and it does
-  not reach the version 1 format below, which derives nothing anywhere and so
-  speaks for no name shape at all (#1069).
+  is the loader inventing what the file did not say. A negative count describes
+  a family that is not a family at all.
+- **`variants` that disagrees with the authored names.** The count states the
+  family the file draws, so the two have to agree; an author who says three and
+  draws two is told rather than shipping a swatch strip with a hole in it.
+- **A `-Vn` name in the version 1 object format is not refused.** That format
+  speaks no variant vocabulary, so `-Vn` is an ordinary name. Nothing derives
+  those names, so nothing can collide with them, and a legacy custom theme keeps
+  a `door-V1` it may already be carrying (#1069, #1127).
 - **`variants` in the version 1 object format.** A version 1 tile authors no
   render semantics at all - its drawn size is whatever its content rectangle
-  measures over the grid - so a family stacked beneath such a base is a family
-  nobody sized. The key is refused rather than quietly derived, because an author
-  who wrote it meant to gain the capability and would not have gained it.
+  measures over the grid - so a family beneath such a base is a family nobody
+  sized. The key is refused rather than quietly accepted, because an author who
+  wrote it meant to gain the capability and would not have gained it.
 
 The capability is not sitting unused. The shipped Objects sheet declares seven
 variant families, each with `variants: 3`: the ordinary pair `door-L0` and
 `door-R0` (#1056), the Lift landing's `door-lift-L0` and `door-lift-R0` and
 the Shuttle hatch `door-shuttle-L0` (#1057), and the tall Door's
 `door-tall-L0` and `door-tall-R0` (#1058). Seven bases and the twenty-one
-`-V1` .. `-V3` tiles they derive are twenty-eight of the atlas's forty-five
-named tiles, and they are the most heavily pinned tiles in it: `render`'s
-`objectArtworkNew/everyLeafFamilyCarriesThreeVariants` requires each base to
-state the count, each derived tile to exist as its own full-cell region rather
-than its base's pixels wearing a new name, and each to carry the generated
-`ImageSet` entry the install reads. The Agent and Furniture atlases are written
-in the same format and take the capability through the same code, so a family
-declared on either is derived and refused exactly as the leaf families here are.
+`-V1` .. `-V3` tiles authored under them are twenty-eight of the atlas's
+forty-five named tiles, and they are the most heavily pinned tiles in it:
+`render`'s `objectArtworkNew/everyLeafFamilyCarriesThreeVariants` requires each
+base to state the count, each authored variant to exist as its own full-cell
+region rather than its base's pixels wearing a new name, and each to carry the
+generated `ImageSet` entry the install reads. The Agent and Furniture atlases
+are written in the same format and take the capability through the same code, so
+a family declared on either is read and refused exactly as the leaf families
+here are.
 
-What #1053 said of itself is history, not present state. It landed the
-derivation with no committed sheet declaring a family, on purpose: the format
-change was proven before any picture depended on it, so the artwork could
-arrive afterwards without the format having to be argued back out. That is what
-made landing the capability first safe. It stopped being a description of the
+What #1053 said of itself is history, not present state. It landed the family
+rule with no committed sheet declaring a family, on purpose: the format change
+was proven before any picture depended on it, so the artwork could arrive
+afterwards without the format having to be argued back out. That is what made
+landing the capability first safe. It stopped being a description of the
 sheet the moment #1056 stacked the first leaf family under a base, and #1057
-and #1058 put twenty more family tiles on top of that.
+and #1058 put twenty more family tiles on top of that. Since #1127 the family
+is authored rather than expanded, and the count that used to drive the
+placement only states what the file draws.
 
 ## ObjectAtlas
 
@@ -153,7 +177,7 @@ image size. Since the #1013 terminus this is the only Objects atlas: the merged
 gone (#1024).
 
 The set authors 24 tiles into 24 of the grid's 52 cells, and the seven leaf
-families derive 21 more beneath their bases, so the atlas installs 45 named
+families author 21 more beneath their bases, so the atlas installs 45 named
 tiles and seven cells of the sheet are still empty. The vehicles are what took
 the sheet from three rows to four. They arrived when the set held nineteen
 tiles, and cramming two into one cell would break the one promise the grid
@@ -192,10 +216,10 @@ Objects contract (`requiredObjectTiles()`, `pf-render/src/ObjectTileset.cpp`)
 composes it from, or the authored reference extent where the domain fixes no
 geometry of its own. #1033 reconciled it against the #1013 spec, which carried
 three sizes that no code ever built. What it lists is the 24 tiles the sheet
-authors; the 21 `-V1` .. `-V3` tiles the leaf families derive get no rows of
+authors; the 21 `-V1` .. `-V3` tiles the leaf families author get no rows of
 their own because a variant inherits its base's content rectangle, drawn size
-and offset unchanged, which is the whole point of deriving them rather than
-authoring them (#1053).
+and offset unchanged, which is the whole point of inheriting them rather than
+writing them twice (#1053, #1127).
 
 | Tile | Drawn size (World units) | Content px | Basis |
 |---|---|---|---|

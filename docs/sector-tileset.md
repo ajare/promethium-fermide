@@ -147,12 +147,16 @@ Each family occupies a **lane** of four cells running right from its base, and
 the twelve lanes sit two to a row down the left of the sheet. The lane replaced
 a column: the bases used to sit in a single row across the top with their
 families descending beneath them. Running the families sideways puts each
-family on one line, the way the type list is read - see *How the sheet is
-packed* below.
+family on one line, the way the type list is read. That is how the shipped sheet
+is laid out, not a rule anything enforces - since #1127 every cell in the lane
+is authored, so an artist can repack the lanes however they like and the loader
+reads what it is given.
 
 ### Variant families
 
-Each base sprite declares how many variants its type has:
+Every sprite authors its own cell, base and variant alike. A base declares how
+many variants its type has, and each variant is its own sprite carrying the one
+key it owns:
 
 ```yaml
   corridor:
@@ -161,53 +165,68 @@ Each base sprite declares how many variants its type has:
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+
+  corridor-V1:
+    cell: [5, 0]
+
+  corridor-V2:
+    cell: [6, 0]
+
+  corridor-V3:
+    cell: [7, 0]
 ```
 
-That one number is the whole of what is authored about a family. The loader
-expands it into `-V1` .. `-VN`, each in the base's own row one column to its
-right, and each inheriting the base's content rectangle, render offset,
-drawn size:
+A `-Vn` sprite belongs to the base its own name names, and inherits that base's
+content rectangle, render offset and drawn size. It authors its cell and nothing
+else. The cell can be anywhere on the sheet: nothing about where a variant sits is
+computed, which is what makes repositioning artwork a tileset edit and a
+regeneration rather than a code change (#1127).
 
-| Tile | Cell | Region |
-| --- | --- | --- |
-| `corridor` | `[4, 0]` | `x 512, y 0` |
-| `corridor-V1` | `[5, 0]` | `x 640, y 0` |
-| `corridor-V2` | `[6, 0]` | `x 768, y 0` |
-| `corridor-V3` | `[7, 0]` | `x 896, y 0` |
+The variant carries one key each because geometry is inherited by name. This is
+required rather than stylistic: yaml-cpp does not implement YAML merge keys, so
+`<<: *anchor` parses as a literal `<<` key and anchors cannot carry the
+inheritance. Name-based inheritance is the substitute.
 
-The name and the cell both come from the rule rather than from the file, so they
-cannot be written into disagreement with each other, and a variant cannot be given
-art that does not line up with the base it is a variant of. `-V` is used rather
-than a role suffix because it is the one prefix clear of the `-L0`, `-M0` and
-`-XY` role vocabulary the object atlases author with.
+`variants: N` is a count declaration, not a placement rule. It is checked
+against the authored `-Vn` names and constrains nothing about where they sit.
 
 What the format refuses, at load:
 
-- **A family that runs past the right edge of the declared sheet.** `-Vn` sits at
-  `baseColumn + n`, so a count reaching past the last column describes a tile no
-  cell exists for. A sheet that quietly stopped short of what was asked is worse
-  than one that says so: the author would ship believing there were four.
-- **`variants` written on the file.** The key means "a family runs out from this
-  sprite". Set-wide it would read as a count with no base to run out from, so it
+- **A cell outside the declared sheet.** It resolves to nothing, and a sheet that
+  quietly stopped short of what was authored is worse than one that says so.
+- **Two sprites claiming one cell.** They draw over each other, and which of them
+  wins would come down to draw order rather than to the artwork.
+- **A `-Vn` whose base the sheet does not author.** The name promises an
+  inheritance the file does not supply.
+- **A variant of a variant.** `corridor-V1-V1` would inherit from a sprite that
+  is itself an echo; a family is one level deep.
+- **A variant re-declaring inherited geometry.** A `corridor-V1` that authors
+  its own `drawn_size` draws at a size its base never had, and the two stop
+  being pictures of one thing.
+- **`variants` that disagrees with the authored names.** The count states the
+  family the file draws, so the two have to agree; an author who says three and
+  draws two is told rather than shipping a swatch strip with a hole in it.
+- **`variants` written on the file.** The key means "a family descends from this
+  sprite". Set-wide it would read as a count with no base to descend from, so it
   is refused rather than given a meaning nobody wrote.
-- **`variants` in the version 1 format.** Its surfaces are bare rectangles with
-  no cell to run out from, so the key there is a family nothing could derive.
-- **A `-Vn` name authored beside its own family.** That name is the derivation's
-  to give. A hand-authored `corridor-V1` would collide with the derived tile, and
-  which of the two won would come down to map order.
+- **`variants` in the version 1 format.** Its surfaces are bare rectangles that
+  author no render semantics, so a family beneath such a base is a family nobody
+  sized.
 
-The same rule and the same refusals govern the object-shaped atlases, which took
-the capability in #1053. They are not a second implementation of it: the
-naming, the placement and the refusals all live in the shared authored-grid
-loader, and the sector loader and the object loader each just say whether the
-format they are reading derives families. See *Variant families* in
+The same vocabulary governs the object-shaped atlases, which took the capability
+in #1053. They are not a second implementation of it: the naming, the
+inheritance and the refusals all live in the shared authored-grid loader, and the
+sector loader and the object loader each just say whether the format they are
+reading speaks variant families. See *Variant families* in
 `docs/object-tileset.md` for the object side.
 
-`SectorTileset::variantCount(kind)` answers the declared count for a base type,
-and `sectorSurfaceVariantCount(kind)` answers it for a caller that never held the
-set. Both answer 0 for a derived tile, which is not the base of a family, and for
-anything unknown. A caller sizes a swatch strip from that query rather than from a
-constant it would have to keep in step with the tileset.
+`SectorTileset::variantCount(kind)` answers the count of authored `-Vn` names
+for a base type, and `sectorSurfaceVariantCount(kind)` answers it for a caller
+that never held the set. Both answer 0 for a variant, which is not the base of a
+family, and for anything unknown. A caller sizes a swatch strip from that query
+rather than from a constant it would have to keep in step with the tileset.
+`SectorTileset::cells` carries the authored cell of every tile in the set, so a
+reader can see the placement the file stated without recomputing anything.
 
 The placeholder sheet labels every tile with its own name and steps the slab one
 shade darker per row, so the family structure reads off the artwork: a variant
@@ -615,16 +634,15 @@ What the loader refuses:
 - **A name authored in both maps.** Which kind the draw found it in would
   come down to lookup order, and a frame drawing as a wall - or a wall
   drawing as a frame - is not a thing two maps should be left to settle.
-- **A `-Vn` name on an overlay.** The overlays derive nothing, and the
-  `-Vn` shape is still the derivation's, because the derivation exists -
-  in this same file's `sprites` map. An overlay authored as
-  `doorframe-1r-L0-V1` reads as a family nothing made, and the file
-  gives no signal that it is wrong; and if a real family is declared later
-  whose derivation reaches that name, the collision surfaces as a complaint
-  about the derivation rather than about the name the author wrote. The
-  both-maps collision above catches the names an existing family has already
-  derived; this catches the shape, whether or not anything has reached it
-  yet (#1069).
+- **A `-Vn` name on an overlay is not refused.** The overlay map speaks no
+  variant vocabulary, so `-Vn` is an ordinary name there. Nothing derives
+  those names, so nothing can collide with them; a frame called
+  `doorframe-1r-L0-V1` is just a frame with that name (#1069, #1127).
+- **An overlay placed on a cell another tile holds.** The two maps share one
+  sheet, so a cell claimed twice is one cell drawn twice, and which picture
+  wins would come down to draw order rather than to the artwork. A frame
+  landing on a surface's cell would draw the wall's picture in the doorway
+  (#1127, #1054).
 - **`variants` on an overlay.** A surface's variants are different
   pictures of the same thing, picked from a swatch strip. A frame is not
   picked at all - it is derived from the Door standing in the wall - so a
@@ -1241,28 +1259,26 @@ way whichever atlas it fills. Pixel regions still come from the `ImageSet` and
 render semantics still come from the authored tileset - the split ADR 0010 as
 amended describes.
 
-Whether a base sprite may declare a variant family is a parameter of that shared
+Whether a map speaks the variant vocabulary is a parameter of that shared
 loader and not a fact about grids, because it is not the grid that has to keep the
-promise. The sector loader passes `Derived`; the object loader passes `Derived`
-for a version 2 set and `Refused` for a version 1 one, which is the default and
-refuses a sprite carrying the key. The derived tiles are named and placed by the
-shared grid too, since #1053 - the `-V` rule is arithmetic over the base's cell
-and the declared count, not vocabulary one loader owns and the other copies - and
-the grid is what establishes that the declared count has room to stand on the
-declared sheet. Each loader keeps the count with the base that stated it, so a
-caller can ask what was declared rather than infer it from what happened to be
-present.
+promise. The sector loader passes `Declared` for its surfaces and `Refused` for
+its overlays; the object loader passes `Declared` for a version 2 set and
+`Refused` for a version 1 one, which is the default and refuses a sprite
+carrying the key.
 
-The `-Vn` name reservation is a separate parameter (`reserveVariantNames`),
-because `Refused` answers only "does this map grow a family lane" and says
-nothing about who owns the name shape. Reading one flag as both answers left the
-reservation switched off wherever the derivation was switched off, so the sector
-overlays - which derive nothing, in a file whose other map derives everything -
-loaded an overlay named `doorframe-1r-L0-V1` without complaint (#1069).
-The shape is reserved wherever a derivation exists anywhere in the format, so the
-overlays read with the reservation on and the version 1 object format, which
-derives nothing anywhere, reads with it off: no name is spoken for in that file,
-and a legacy custom theme keeps a `door-V1` it may already be carrying.
+`Refused` means the map says nothing about families, and `-Vn` is an ordinary
+name within it. Nothing derives those names, so nothing can collide with them;
+the reservation that used to ride on the shape existed only because a derivation
+could reach a name a person had already written, and with derivation gone the
+reservation went with it. A legacy custom theme keeps a `door-V1` it may already
+be carrying, and it draws as the plain tile it always drew (#1069, #1127).
+
+Every tile's authored cell is read straight through into the grid, and the loader
+refuses a cell outside the declared sheet, two sprites claiming one cell, a `-Vn`
+whose base the sheet does not author, a variant of a variant, a variant that
+re-declares the geometry it inherits, and a `variants: N` that disagrees with
+the authored names. Each loader keeps the count with the base that stated it, so
+a caller can ask what the file drew rather than infer it from a rule.
 
 CMake copies both assets beside each executable under `textures/`, including
 on builds with no C++ changes. Startup resolves that directory relative to the

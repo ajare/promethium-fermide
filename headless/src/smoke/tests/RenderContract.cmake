@@ -54,12 +54,14 @@ set(names
     objectAtlas/missingRenderOffsetIsRefused
     objectAtlas/nonFiniteRenderOffsetIsRefused
     objectAtlas/drawnSizeThatDoesNotFitTheImageIsRefused
-    objectAtlas/variantFamiliesAreDerivedBeneathTheirBase
+    objectAtlas/variantFamiliesAreReadFromTheirAuthoredCells
     objectAtlas/aBaseWithNoDeclaredFamilyStandsAlone
-    objectAtlas/aVariantNameAuthoredBesideItsFamilyIsRefused
+    objectAtlas/aVariantThatRepeatsItsBaseGeometryIsRefused
+    objectAtlas/aVariantOfAVariantIsRefused
     objectAtlas/aVariantCountThatIsNotAWholeNumberIsRefused
     objectAtlas/aNegativeVariantCountIsRefused
-    objectAtlas/aFamilyThatRunsPastTheSheetIsRefused
+    objectAtlas/aCellOutsideTheDeclaredSheetIsRefused
+    objectAtlas/twoSpritesClaimingOneCellAreRefused
     objectAtlas/theVersionOneObjectFormatRefusesVariantFamilies
     objectAtlas/theVersionOneObjectFormatReservesNoVariantNames
     furnitureAtlasNew/tenRoleTilesAreRegisteredAtFullCellSize
@@ -92,7 +94,8 @@ set(names
     sectorAtlasNew/loaderRefusesABoundaryStripInTheNewSet
     sectorAtlasNew/loaderRefusesAnOverlayThatIsAlsoASurface
     sectorAtlasNew/loaderRefusesVariantsOnAnOverlay
-    sectorAtlasNew/loaderRefusesAnOverlayNamedLikeADerivedVariant
+    sectorAtlasNew/loaderTreatsAVariantNameOnAnOverlayAsAnOrdinaryName
+    sectorAtlasNew/loaderRefusesAnOverlayWearingASurfacesCell
     sectorAtlasNew/loaderRefusesAnOverlayWearingTheBoundaryPrefix
     sectorAtlasNew/loaderReadsOverlaysApartFromSurfaces
     sectorAtlasNew/loaderReadsEveryEmptyShapeOfOverlaysAsNoOverlays
@@ -101,10 +104,11 @@ set(names
     sectorAtlasNew/loaderRefusesASurfaceThatIsNotOneFullCell
     sectorAtlasNew/loaderRefusesASurfaceOffsetFromItsCell
     sectorAtlasNew/loaderAcceptsAConformingSet
-    sectorAtlasNew/variantFamiliesAreDerivedAndReported
-    sectorAtlasNew/loaderRefusesAFamilyThatRunsPastTheSheet
-    sectorAtlasNew/loaderDerivesEachVariantOfAFamilyThatFits
-    sectorAtlasNew/loaderRefusesAVariantNameAuthoredBesideItsFamily
+    sectorAtlasNew/variantFamiliesAreReadFromTheAuthoredNames
+    sectorAtlasNew/loaderRefusesACellOutsideTheDeclaredSheet
+    sectorAtlasNew/loaderReadsEachVariantAtItsAuthoredCell
+    sectorAtlasNew/loaderRefusesAVariantThatRepeatsItsBaseGeometry
+    sectorAtlasNew/loaderRefusesAVariantOfAVariant
     sectorAtlasNew/loaderRefusesVariantsWrittenOnTheFile
     sectorAtlasNew/loaderRefusesVariantFamiliesInTheOldFormat
     sectorAtlasNew/anOlderAtlasStillBorrowsForATypeItHasNoTileFor

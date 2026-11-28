@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include "AuthoredTileGrid.h"
 #include "TileArtwork.h"
 #include "WorldDrawList.h"
 
@@ -79,6 +80,11 @@ struct SectorTileset
     // what happened to be present. A derived `-Vn` name is not a base and
     // holds no count of its own.
     std::map<std::string, int> variantCounts;
+    // Where each tile authored itself on the sheet, keyed by name (#1127).
+    // Nothing computes these: they are the placement the file states, read
+    // straight through, which is what makes moving a tile a data edit
+    // rather than a code change.
+    std::map<std::string, AuthoredCell> cells;
     // The variant count declared for one base surface, or 0 when that name
     // declares no family. This is the query a caller asks instead of
     // hardcoding how many variants a Sector type has.

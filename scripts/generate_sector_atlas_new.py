@@ -36,12 +36,10 @@ SPEC = AtlasSpec(
     tileset="resources/textures/sectors-new.tileset.yaml",
     script="generate_sector_atlas_new.py",
     label_tiles=True,
-    # The sector format lays out variant family lanes across the base's
-    # row: a base sprite's `-V1` .. `-VN` sit to its right, so a family
-    # reads left to right as `[corridor, corridor-V1, corridor-V2,
-    # corridor-V3]`, inheriting its geometry (#1038).
+    # The sector format speaks the variant vocabulary: a `-Vn` sprite is a
+    # variant of the base its name names and inherits that base's picture,
+    # standing it on the cell the variant authors itself (#1038, #1127).
     variant_families=True,
-    variant_axis="x",
 )
 
 if __name__ == "__main__":

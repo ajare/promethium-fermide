@@ -54,16 +54,13 @@ class AtlasSpec:
     # Placeholder art for a full-cell sheet is unreadable without the tile
     # name on it; a sheet of small tiles does not have room for one.
     label_tiles: bool = False
-    # Whether this atlas's format lays out variant family lanes, and which
-    # way a lane runs. A base sprite's `variants: N` promises N more tiles
-    # stepping away from it along that axis - `"y"` puts `-V1` .. `-VN` in
-    # the base's own column beneath it, `"x"` puts them in the base's own
-    # row to its right - and only a format with somewhere to put them can
-    # keep that promise. Where the format has no lane to grow, the key is
-    # refused rather than ignored - an ignored declaration is a family the
-    # author believes exists and nothing derives (#1038).
+    # Whether this atlas's format speaks the variant vocabulary at all.
+    # Where it does not, a `variants` key is refused and a `-Vn` name is an
+    # ordinary name. Where it does, a `-Vn` sprite is a variant of the base
+    # its name names, and a base may state `variants: N` as a count that
+    # has to agree with the `-Vn` sprites that exist - a count that declares
+    # no placement, because every placement is authored (#1127).
     variant_families: bool = False
-    variant_axis: str = "y"
 
     @property
     def tileset_path(self) -> pathlib.Path:
@@ -141,99 +138,99 @@ def load_tileset(spec: AtlasSpec) -> dict:
     return tileset
 
 
-def is_reserved_variant_name(name: str) -> bool:
-    """`-V` followed by digits and nothing else: exactly the shape the variant
-    derivation produces."""
+def variant_base(name: str) -> str | None:
+    """The base a `-Vn` name inherits from, or None when it is nobody's variant.
+
+    `-V` followed by digits and nothing else is the whole of the shape; a
+    name that merely resembles it - `door-V1x`, `door-V` - is read as the
+    ordinary sprite name it is. The base is read off the name rather than
+    declared by a key because the name is the one place the author and the
+    reader already agree on which sprite belongs to which (#1127).
+    """
     mark = name.rfind("-V")
     if mark == -1:
-        return False
+        return None
     tail = name[mark + 2:]
-    return bool(tail) and all(c in "0123456789" for c in tail)
+    if not tail or any(c not in "0123456789" for c in tail):
+        return None
+    return name[:mark]
 
 
-def derive_sprites(spec: AtlasSpec, tileset: dict) -> dict:
-    """Every sprite the sheet holds, with each declared variant family expanded.
+def authored_sprites(spec: AtlasSpec, tileset: dict) -> dict:
+    """Every sprite the sheet holds, with each variant's picture read off its base.
 
-    A base sprite's `-Vn` sits `n` authored cells from the base along the
-    family axis, and inherits the base's content rectangle, render offset
-    and drawn size. The name and the cell both come from the
-    rule rather than from the file, so neither can be written wrong (#1038).
+    Each sprite - base or variant - authors its own `cell`, and nothing here
+    turns a count into a coordinate (#1127). What a variant inherits is the
+    picture: its base's content rectangle, render offset, drawn size and
+    placeholder colour, stood on the variant's own cell. That is the whole
+    of the difference between a base and its variant - the same picture,
+    somewhere else on the sheet - and it is why moving a tile is an edit to
+    that tile's `cell` and to nothing else.
 
-    The axis is the sheet's, not the family's: `"y"` steps down the base's
-    column, `"x"` steps across the base's row so the family reads left to
-    right as `[corridor, corridor-V1, corridor-V2, corridor-V3]`. The C++
-    loader reads the same axis off the same spec of the format, so the two
-    never derive a family into different cells.
+    A variant authors `cell` and nothing else. Every other key it writes
+    re-declares the geometry it inherits, which is exactly what inheritance
+    exists to prevent: a variant that authored its own `drawn_size` would
+    draw at a size its base never had, and the two would stop being pictures
+    of one thing. Refusing the key is louder than ignoring it, and ignoring
+    it is what an author would not notice.
 
-    A derived tile carries no `variants` key of its own: the key belongs on
-    the base that stated the family, and a family under a family has no
-    lane of its own to live in.
+    A declared `variants: N` is checked against the authored `-Vn` sprites
+    rather than expanded into them, so the statement is constrained to agree
+    with the pictures and nothing about where those pictures sit is
+    constrained by it.
     """
-    columns = tileset["size"][0] // tileset["tile_size"][0]
-    rows = tileset["size"][1] // tileset["tile_size"][1]
-    if spec.variant_axis not in ("x", "y"):
-        raise SystemExit(f"{spec.tileset}: `variant_axis` must be 'x' or 'y', "
-                        f"not {spec.variant_axis!r}")
-    across = spec.variant_axis == "x"
-    derived: dict[str, dict] = {}
-    for name, sprite in tileset["sprites"].items():
-        # `-Vn` is the derivation's own vocabulary. A sprite authored under one
-        # of those names would collide with whatever the family rule derives,
-        # and which of the two won would come down to file order, so the name is
-        # refused before anything is derived. The C++ loader refuses it the same
-        # way; a generator that let it through would emit a manifest the loader
-        # then rejects (#1038).
-        if spec.variant_families and is_reserved_variant_name(name):
-            raise SystemExit(f"{spec.tileset}: sprite '{name}' uses a name the "
-                            "variant derivation reserves; a family's variants are "
-                            "derived from its base and are not authored beside it")
-        if name in derived:
-            raise SystemExit(f"{spec.tileset}: '{name}' is both a derived variant "
-                            "and an authored sprite; variant names come from the "
-                            "family rule and cannot be authored beside it")
-        derived[name] = sprite
-        if "variants" not in sprite:
+    declared = tileset["sprites"]
+    bases: dict[str, dict] = {}
+    for name, sprite in declared.items():
+        if spec.variant_families and variant_base(name) is not None:
             continue
+        bases[name] = sprite
+    if spec.variant_families:
+        for name, sprite in bases.items():
+            if "variants" not in sprite:
+                continue
+            count = sprite["variants"]
+            if isinstance(count, bool) or not isinstance(count, int):
+                raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` "
+                                "must be a whole number")
+            if count < 0:
+                raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` "
+                                "must not be negative")
+            actual = sum(1 for other in declared if variant_base(other) == name)
+            if count != actual:
+                raise SystemExit(f"{spec.tileset}: sprite '{name}' declares "
+                                f"{count} variants and the sheet authors "
+                                f"{actual}; the count states the family the "
+                                "file draws, so the two have to agree")
+    sprites = dict(bases)
+    for name, sprite in declared.items():
         if not spec.variant_families:
-            raise SystemExit(f"{spec.tileset}: sprite '{name}' declares `variants`, "
-                            f"which {spec.atlas} does not generate a family lane "
-                            "for; the key belongs on a base sprite of a format that "
-                            "lays out the lane from it")
-        count = sprite["variants"]
-        if isinstance(count, bool) or not isinstance(count, int):
-            raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` must be a "
-                            "whole number")
-        if count < 0:
-            raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` must not "
-                            "be negative")
-        column, row = sprite["cell"]
-        # The family runs from the lane the base was authored on, so its
-        # last variant sits at `lane + count`. Past the last lane of the
-        # declared sheet there is no cell for it, and a sheet that quietly
-        # stopped short of what was asked is the silent failure a refusal
-        # is here to avoid. The refusal names the edge it ran off, because
-        # "past the bottom" says nothing useful about a family that walked
-        # out of the right-hand side of the sheet.
-        lane, lanes = (column, columns) if across else (row, rows)
-        if lane + count >= lanes:
-            edge = "right edge" if across else "bottom"
-            where = "column" if across else "row"
-            raise SystemExit(f"{spec.tileset}: sprite '{name}' declares {count} "
-                            f"variants, which would run past the {edge} of the "
-                            f"declared sheet: the base sits at {where} {lane} "
-                            f"of {lanes}")
-        for variant in range(1, count + 1):
-            variant_name = f"{name}-V{variant}"
-            if variant_name in derived:
-                raise SystemExit(f"{spec.tileset}: sprite '{variant_name}' is "
-                                f"derived from '{name}' and cannot also be authored "
-                                "beside the family it belongs to")
-            inherited = {key: value for key, value in sprite.items()
-                         if key != "variants"}
-            inherited["cell"] = ([column + variant, row] if across
-                                 else [column, row + variant])
-            derived[variant_name] = inherited
-    return derived
+            break
+        base = variant_base(name)
+        if base is None:
+            continue
+        if variant_base(base) is not None:
+            raise SystemExit(f"{spec.tileset}: sprite '{name}' is a variant of "
+                            f"'{base}', which is itself a variant of "
+                            f"'{variant_base(base)}'; a family is one level deep")
+        if base not in bases:
+            raise SystemExit(f"{spec.tileset}: sprite '{name}' is a variant of "
+                            f"'{base}', which this sheet does not author; a "
+                            "`-Vn` sprite inherits its geometry from the base its "
+                            "own name names")
+        extra = sorted(key for key in sprite if key != "cell")
+        if extra:
+            raise SystemExit(f"{spec.tileset}: variant '{name}' authors "
+                            + ", ".join(f"`{key}`" for key in extra)
+                            + ", which a variant does not own: a `-Vn` sprite "
+                              "inherits its content, render offset, drawn size "
+                              f"and placeholder from its base '{base}' and "
+                              "authors only its `cell`")
+        inherited = {key: value for key, value in bases[base].items()
+                     if key != "variants"}
+        inherited["cell"] = list(sprite["cell"])
+        sprites[name] = inherited
+    return sprites
 
 
 def resolve_regions(spec: AtlasSpec,
@@ -271,13 +268,13 @@ def overlay_sprites(spec: AtlasSpec, tileset: dict) -> dict:
     family of frames is a choice nobody can make. The key is refused rather
     than ignored, which is the same reason the version 1 formats refuse it.
 
-    An overlay may not be *named* like a derived tile either. `overlays`
-    derives nothing, but the `-Vn` shape belongs to the derivation this
-    same file runs over `sprites`, so an overlay wearing it reads as a
-    family nothing made - and the map-collision check in `all_sprites` only
-    catches the names some existing family happens to reach, not the shape
-    a family declared in the next edit will (#1069). The C++ loader refuses
-    the same shape through the same grid, so the two readers still agree.
+    A `-Vn` name is *not* refused here, and that is deliberate. The shape
+    used to be reserved because the `sprites` map of this same file derived
+    tiles under it, and an overlay wearing it read as a family nothing made.
+    Since #1127 nothing derives, so the shape reserves nothing: with no
+    family behind it, `-Vn` is an ordinary name and the tile draws what it
+    authors. The C++ loader reads the overlay map the same way - as a map
+    that speaks no variant vocabulary - so the two readers still agree.
     """
     overlays = tileset.get("overlays")
     if overlays is None:
@@ -289,22 +286,16 @@ def overlay_sprites(spec: AtlasSpec, tileset: dict) -> dict:
         if not isinstance(sprite, dict):
             raise SystemExit(f"{spec.tileset}: overlay '{name}' is not a tile "
                             "definition")
-        if spec.variant_families and is_reserved_variant_name(name):
-            raise SystemExit(f"{spec.tileset}: overlay '{name}' uses a name the "
-                            "variant derivation reserves; `-Vn` belongs to the "
-                            "families this file's `sprites` map derives, and an "
-                            "overlay wearing it reads as a family nothing made")
         if "variants" in sprite:
             raise SystemExit(f"{spec.tileset}: overlay '{name}' declares "
-                            "`variants`, which an overlay does not derive; a "
+                            "`variants`, which an overlay does not have; a "
                             "doorframe is derived from the wall it frames and "
                             "has no family of pictures to pick from")
     return overlays
 
 
 def all_sprites(spec: AtlasSpec, tileset: dict) -> dict:
-    """Every tile the sheet holds: the sprites and their derived variants,
-    plus the overlays.
+    """Every tile the sheet holds: each authored sprite and each overlay.
 
     One map, because the sheet and the `ImageSet` are one thing. A name in
     both maps is refused rather than resolved by precedence: two tiles in
@@ -312,20 +303,52 @@ def all_sprites(spec: AtlasSpec, tileset: dict) -> dict:
     a frame drawing as a surface, or the other way round, is not a thing an
     author should be able to author.
 
-    The map-collision check catches an overlay wearing a name some existing
-    family has already derived - `room-V1` is in the map by the time the
-    overlay is offered. It does not catch the `-Vn` *shape*, which is
-    reserved whether or not a family has reached this particular name yet,
-    and that half is refused in `overlay_sprites` rather than left to
-    whatever the next declared family happens to collide with (#1069).
+    The cell each tile claims is checked across the whole sheet, because
+    every tile now authors its own placement (#1127). A cell outside the
+    declared sheet resolves to nothing, and two tiles reaching for one cell
+    draw over each other with nothing in the artwork to say which won. The
+    cross-map half of that became possible only when overlays and surfaces
+    could be placed independently of each other, so it is refused here,
+    where both maps are in front of the check - the shared loader can only
+    check one map against itself.
     """
-    tiles = derive_sprites(spec, tileset)
+    tiles = authored_sprites(spec, tileset)
     for name, sprite in overlay_sprites(spec, tileset).items():
         if name in tiles:
             raise SystemExit(f"{spec.tileset}: '{name}' is authored in both "
                             "`sprites` and `overlays`; a tile is one kind or "
                             "the other")
         tiles[name] = sprite
+    # Where the format speaks the variant vocabulary, every cell is a tile's
+    # own. A cell outside the declared sheet resolves to nothing, and two
+    # tiles reaching for one cell draw over each other with nothing in the
+    # artwork to say which won. The cross-map half of that became possible
+    # only when overlays and surfaces could be placed independently of each
+    # other, so it is checked here, where both maps are in front of the
+    # check - the shared loader can only check one map against itself.
+    #
+    # A format that speaks no vocabulary is not checked, because the
+    # version 1 object sheet shares cells on purpose: its role-name aliases
+    # point at the same slot as the tile they alias (#1029), and a sheet
+    # that refused the sharing could not alias anything. The C++ loader
+    # gates the same way, so the two readers still agree (#1127).
+    if not spec.variant_families:
+        return tiles
+    columns = tileset["size"][0] // tileset["tile_size"][0]
+    rows = tileset["size"][1] // tileset["tile_size"][1]
+    claimed: dict[tuple[int, int], str] = {}
+    for name, sprite in tiles.items():
+        column, row = sprite["cell"]
+        if column < 0 or row < 0 or column >= columns or row >= rows:
+            raise SystemExit(f"{spec.tileset}: tile '{name}' is placed at cell "
+                            f"{column}, {row}, outside the declared sheet of "
+                            f"{columns} x {rows} cells")
+        clash = claimed.get((column, row))
+        if clash is not None:
+            raise SystemExit(f"{spec.tileset}: tile '{name}' is placed at cell "
+                            f"{column}, {row}, which '{clash}' already occupies; "
+                            "two tiles in one cell draw over each other")
+        claimed[(column, row)] = name
     return tiles
 
 
