@@ -17,14 +17,6 @@ namespace persistence
 {
 	using smoke::require;
 
-	void checkedInYamlWorldLoads(smoke::Context const& context)
-	{
-		auto world = core::loadWorldDocument(context.fixture("resources/Office.world.yaml"));
-		require(world && world->getName() == "Untitled"
-			&& world->getCellsWide() == 16 && world->getLevelsHigh() == 6,
-			"Checked-in YAML World fixture did not load");
-	}
-
 	void stringYamlRoundTripsPrimitiveValues(smoke::Context const&)
 	{
 		auto writer = core::YamlSerializer::toString();

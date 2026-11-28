@@ -90,7 +90,7 @@ set(agent_checks
     queuedInteractionsAreCancelledByDeactivation
     agentColourChannelRoundTripThroughTheEditorBoundary
     unknownPersistedAgentPropertyTypesAreRefused
-    displayColourIsRandomAtCreationBackfilledAndPersisted
+    displayColourIsRandomAtCreation
     walkSpeedRangesAreBoundedRevisionedAndPersisted
     walkSpeedIndependentAndFixedSamplesPersistAcrossLoadAndReset
     walkSpeedInheritedConflictsAreRefusedAtomically

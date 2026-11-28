@@ -1,4 +1,4 @@
-version: 2
+version: 18
 uuid: 5e9a3a89-0519-4813-ae6d-3ca7362028de
 nextAgentTagId: 4
 nextPropertyRevision: 17
@@ -34,4 +34,22 @@ tags:
     properties:
       - type: mobilityProfile
         revision: 16
-        value: 7
+        uses:
+          - traversal: staircase
+            use: cannotUse
+          - traversal: escalator
+            use: cannotUse
+          - traversal: stairwell
+            use: cannotUse
+          - traversal: ladder
+            use: canUse
+          - traversal: lift
+            use: canUse
+          - traversal: platformLift
+            use: canUse
+          - traversal: shuttle
+            use: canUse
+          - traversal: door
+            use: canUse
+          - traversal: buttons
+            use: canUse

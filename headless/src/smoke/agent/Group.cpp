@@ -65,16 +65,6 @@ namespace
 
 	// Replaces the document's schema version, leaving everything else alone:
 	// the cheap way to ask what an older reader would be handed.
-	std::string withVersion(std::string const& yaml, uint32_t version)
-	{
-		auto const line = smoke::currentWorldVersionLine();
-		auto const found = yaml.find(line);
-		require(found != std::string::npos,
-			"The serialised World carried no current version field to replace");
-		return yaml.substr(0, found) + smoke::worldVersionLine(version)
-			+ yaml.substr(found + line.size());
-	}
-
 	std::string replaceOnce(std::string const& yaml, std::string const& find,
 		std::string const& replace)
 	{
@@ -311,36 +301,6 @@ namespace
 
 	// Anything written before version 9 carries no Agent groups, and the
 	// reader does not invent any.
-	void preVersionNineDocumentsLoadWithNoAgentGroups()
-	{
-		core::World world("Group legacy source", 12, 3);
-		buildWorld(world);
-		world.addAgentGroup("Alpha");
-		world.addAgentGroup("Bravo");
-		auto const yaml = serializeWorld(world);
-
-		// Versions 2 through 8 share the record shapes this writer emits, so
-		// each loads as a real pre-Agent-group document.
-		for (uint32_t version = 2; version <= 8; ++version)
-		{
-			auto const legacy = loadWorld(withVersion(yaml, version));
-			require(legacy->getAgentGroupCount() == 0,
-				("A version-" + std::to_string(version)
-					+ " document loaded with Agent groups").c_str());
-			require(legacy->getAgentGroupIds().empty(),
-				("A version-" + std::to_string(version)
-					+ " document reported Agent group IDs").c_str());
-		}
-
-		// Version 1 encodes its construction records by number rather than by
-		// name, so it is refused outright rather than misread.
-		bool refusedVersionOne = false;
-		try { loadWorld(withVersion(yaml, 1)); }
-		catch (core::SerializationException const&) { refusedVersionOne = true; }
-		require(refusedVersionOne,
-			"A version-1 shaped document was accepted by the current reader");
-	}
-
 	// The hazard this guards is quiet data loss: an older reader that ignored
 	// the version would load a version-9 file, see no groups it understands,
 	// and write the file back without them.

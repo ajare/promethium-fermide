@@ -20,7 +20,7 @@ REPRESENTATIVES = {
     'persistence': ['yaml-file', 'transactional-concurrent'],
     'render': ['theRenderSnapshotIsDeterministic'],
     'world': ['marker-identity'],
-    'agent': ['displayColourIsRandomAtCreationBackfilledAndPersisted'],
+    'agent': ['displayColourIsRandomAtCreation'],
 }
 
 

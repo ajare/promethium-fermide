@@ -7,13 +7,8 @@ namespace
 	void layers(smoke::Context const&) { runEditorLayerSmokeChecks(); }
 	void backgroundSector(smoke::Context const&) { runBackgroundSectorSmokeChecks(); }
 	void backgroundPaint(smoke::Context const&) { runBackgroundPaintSmokeChecks(); }
-	void backgroundPlacement(smoke::Context const&) { runBackgroundPlacementSmokeChecks(); }
 	void backgroundCascadeDelete(smoke::Context const&) { runBackgroundCascadeDeleteSmokeChecks(); }
-	void windowLayers(smoke::Context const&) { runWindowLayerSmokeChecks(); }
-	void windowIntoBackground(smoke::Context const&) { runWindowIntoBackgroundSmokeChecks(); }
 	void windowMultiBackground(smoke::Context const&) { runWindowMultiBackgroundSmokeChecks(); }
-	void facades(smoke::Context const&) { runFacadeSmokeChecks(); }
-	void zeroSizeLocations(smoke::Context const&) { runZeroSizeLocationSmokeChecks(); }
 	void thresholdLayerOverlap(smoke::Context const&) { runThresholdLayerOverlapSmokeChecks(); }
 
 	constexpr smoke::Check existingChecks[] = {

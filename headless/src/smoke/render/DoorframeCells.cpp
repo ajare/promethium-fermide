@@ -747,12 +747,6 @@ namespace
 	}
 
 	// The frame tile a Door of this width and height wears in this role.
-	std::string expectedFrame(uint32_t cellsWide, core::Door::Height height,
-		bool rightCell)
-	{
-		return doorframeTileName(cellsWide, height, rightCell);
-	}
-
 	// ------------------------------------------------------------------
 	// The cases.
 	// ------------------------------------------------------------------

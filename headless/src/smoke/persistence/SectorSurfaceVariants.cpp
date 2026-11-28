@@ -422,24 +422,6 @@ namespace persistence
 	// A file written before this feature existed loads as no variants
 	// recorded. Schema 69 is the last version that carried no such field,
 	// so a 69 document is exactly what every saved World was yesterday.
-	void aDocumentWrittenBeforeVariantsExistedLoadsAsNoVariants(
-		smoke::Context const&)
-	{
-		core::World plain("Pre-variant world", 12, 8);
-		plain.addRoom("Room", 0, 1, 1, 4, 2);
-		plain.finishBuild();
-		plain.pauseSimulation();
-		auto document = YAML::Load(serialize(plain));
-		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
-			"The current writer is not the version this check is bumping from");
-		document["version"] = 69;
-		auto const loaded = load(YAML::Dump(document));
-		require(loaded->getNumSectors() == 1,
-			"The pre-variant document did not load its Room");
-		require(loaded->getSector(0)->getSurfaceVariants().empty(),
-			"A pre-variant document loaded as though variants had been recorded");
-	}
-
 	// The field is behind its own schema version. A document that claims to
 	// predate the feature but carries the field is a document that did not
 	// come from this writer, and reading it anyway would be guessing.

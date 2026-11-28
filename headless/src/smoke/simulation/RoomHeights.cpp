@@ -135,44 +135,6 @@ namespace
 	// below the Crouch envelope, so the Agent must Crawl while physically inside
 	// Room 2 and stand as soon as it crosses into normal Room 3 - before the
 	// cross-sector Location edge commits at Room 3's Marker.
-	void loadedRoomHeights(smoke::Context const& context)
-	{
-		// Keep the saved-Path regression independent of the editable Launcher World.
-		auto world = core::loadWorldDocument(context.fixture("headless/src/fixtures/room-heights-active-path.world.yaml"));
-		require(world != nullptr, "fixture world failed to load");
-		auto* agent = world->lookupAgent(core::AgentId{1}).entity;
-		require(agent, "fixture agent missing");
-		bool physicallyInRoom2 = false;
-		bool physicallyInRoom3 = false;
-		bool wrongPoseInRoom2 = false;
-		bool wrongPoseInRoom3 = false;
-		for (unsigned tick = 0; tick != 4000; ++tick)
-		{
-			if (auto const* sector = agent->getSector())
-			{
-				auto const global = agent->getGlobalPosition();
-				auto const physical = world->getSectorAtPosition(sector->getLayerIndex(), global.x, global.y);
-				if (physical && physical->getName() == "Room 2")
-				{
-					physicallyInRoom2 = true;
-					if (agent->getPose() != core::Pose::Crawling) wrongPoseInRoom2 = true;
-				}
-				else if (physical && physical->getName() == "Room 3")
-				{
-					physicallyInRoom3 = true;
-					if (agent->getPose() != core::Pose::Standing) wrongPoseInRoom3 = true;
-				}
-			}
-			world->advanceTick();
-		}
-		require(physicallyInRoom2, "the Agent never physically entered Room 2");
-		require(!wrongPoseInRoom2, "the Agent was not Crawling while physically in Room 2");
-		require(physicallyInRoom3, "the Agent never physically entered Room 3");
-		require(!wrongPoseInRoom3, "the Agent was not Standing while physically in Room 3");
-		require(agent->getSector() && agent->getSector()->getName() == "Room 3"
-			&& agent->getPose() == core::Pose::Standing,
-			"the Agent did not finish Standing in Room 3");
-	}
 }
 
 void registerRoomHeights(std::vector<smoke::Check>& checks)

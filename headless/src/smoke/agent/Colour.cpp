@@ -117,37 +117,21 @@ namespace
 			"A retired `colour` property in an older document was accepted");
 	}
 
-	void displayColourIsRandomAtCreationBackfilledAndPersisted(smoke::Context const& context)
+	void displayColourIsRandomAtCreation(smoke::Context const&)
 	{
 		auto registry = core::AgentTagRegistry::create();
 		auto const created = registry->addAgentTag("created");
 		require(isPastelPaletteColour(registry->getAgentTagDisplayColour(created)),
 			"A new tag did not receive a random pastel display Colour");
 
-		auto const directory = context.temporaryRoot() / "colour-backfill";
-		std::filesystem::create_directory(directory);
-		auto const path = directory / "legacy.tags.yaml";
-		auto document = YAML::Load(serializeRegistry(*registry));
-		document["tags"][0].remove("displayColour");
-		{
-			std::ofstream output(path, std::ios::binary);
-			require(static_cast<bool>(output),
-				"Could not write the legacy registry file");
-			output << YAML::Dump(document);
-		}
-
-		auto loaded = core::AgentTagRegistry::loadFrom(path.string());
-		auto const backfilled = loaded->getAgentTagDisplayColour(created);
-		require(isPastelPaletteColour(backfilled),
-			"A legacy tag without a display Colour was not backfilled with a pastel");
-		require(loaded->isModified(),
-			"Backfilling display Colours did not mark the registry modified for saving");
-
-		auto reopened = deserializeRegistry(serializeRegistry(*loaded));
-		require(reopened->getAgentTagDisplayColour(created) == backfilled,
-			"A backfilled display Colour did not survive persistence");
+		// Every loadable document carries the field, so a reopened registry
+		// restores the stored Colour exactly and gains no dirty state.
+		auto reopened = deserializeRegistry(serializeRegistry(*registry));
+		require(reopened->getAgentTagDisplayColour(created)
+				== registry->getAgentTagDisplayColour(created),
+			"A stored display Colour did not survive persistence");
 		require(!reopened->isModified(),
-			"Re-deserializing a complete document backfilled or dirtied state");
+			"Re-deserializing a complete document dirtied state");
 	}
 }
 
@@ -155,5 +139,5 @@ void agent_smoke::registerColour(std::vector<smoke::Check>& checks)
 {
 	checks.push_back({ "agentColourChannelRoundTripThroughTheEditorBoundary", [](smoke::Context const&) { agentColourChannelRoundTripThroughTheEditorBoundary(); } });
 	checks.push_back({ "unknownPersistedAgentPropertyTypesAreRefused", [](smoke::Context const&) { unknownPersistedAgentPropertyTypesAreRefused(); } });
-	checks.push_back({ "displayColourIsRandomAtCreationBackfilledAndPersisted", [](smoke::Context const& context) { displayColourIsRandomAtCreationBackfilledAndPersisted(context); } });
+	checks.push_back({ "displayColourIsRandomAtCreation", [](smoke::Context const& context) { displayColourIsRandomAtCreation(context); } });
 }

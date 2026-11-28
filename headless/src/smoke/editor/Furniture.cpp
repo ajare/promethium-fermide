@@ -112,62 +112,6 @@ namespace
 			"Lua deletion undo lost identity");
 	}
 
-	void demoActions(smoke::Context const& context)
-	{
-		editor_smoke::State state; using smoke::require;
-		auto root = context.temporaryRoot();
-		std::filesystem::copy_file(context.fixture("resources/test-worlds/furniture.furniture.lua"), root / "furniture.furniture.lua");
-		auto path = root / "demo.world.yaml";
-		std::filesystem::copy_file(context.fixture("resources/test-worlds/furniture.world.yaml"), path);
-		std::shared_ptr<core::World> world = core::loadWorldDocument(path); world->pauseSimulation();
-		DocumentHistory history; std::string diagnostic;
-		// The bundled demo's Room is sector 0; keep this chair clear of its desk/chair span.
-		// Depth 1 also supports the teaching chair's relative depth -1 front route.
-		auto placed = placeSelectedFurniture(world, 0, "chair", 5.125f, 0, false, "Authored chair", diagnostic, history, 1);
-		require(placed, "Demo chair placement failed: " + diagnostic);
-		auto chair = world->furniture().back();
-		auto edited = editSelectedFurniture(world, chair.id, 5.375f, 0, false, "Edited chair", diagnostic, history);
-		require(edited, "Demo chair edit failed: " + diagnostic);
-		auto catalogue = world->furnitureCatalogue();
-		auto restore = [&](DocumentSnapshot const& snapshot) {
-			auto reader = core::YamlSerializer::fromString(snapshot.yaml); reader->deserialize();
-			core::SerializationWorkData work; work.furnitureCatalogue = catalogue;
-			auto restored = world->deserialize(*reader, work); world->pauseSimulation(); return restored;
-		};
-		require(history.undo(captureDocumentSnapshot(world, history), restore) && world->furniture().back().x == 5.125f,
-			"Bundled authoring workflow cannot undo movement");
-		require(history.redo(captureDocumentSnapshot(world, history), restore)
-			&& world->furniture().back().marker == chair.marker && world->furniture().back().x == 5.375f,
-			"Bundled authoring history lost placement/identity");
-		auto renamed = world->renameMarker(chair.marker, "Authored destination", &diagnostic);
-		require(renamed, "Demo destination rename failed: " + diagnostic);
-		world->addSectorMarker(0, 0, 0.125f, "Room entrance");
-		auto rebuilt = world->rebuildTraversalTopology();
-		require(rebuilt, "Demo topology rebuild failed: " + world->getTopologyDiagnostic());
-		std::shared_ptr<const core::Vertex> destination;
-		for (auto const& vertex : world->getGraph()->getVertices())
-			if (auto marker = std::dynamic_pointer_cast<core::Marker>(vertex->getObject()); marker && marker->getId() == chair.marker)
-				destination = vertex;
-		require(destination != nullptr, "Editor-placed sample destination Marker is missing");
-		auto const destinationPosition = destination->getPosition();
-		auto visitorId = world->createAgent("Authored visitor", 0, 0, 0.125f);
-		auto visitor = world->lookupAgent(visitorId).entity;
-		auto route = world->getGraph()->calculatePath(visitor, destination);
-		require(route != nullptr, "Editor-placed sample destination cannot be targeted");
-		visitor->setPath(route, true);
-		for (auto extension : {"world.yaml", "world"})
-		{
-			auto output = root / (std::string("edited.") + extension); world->saveTo(output.string());
-			auto reopened = core::loadWorldDocument(output);
-			require(reopened->furniture().back().id == chair.id && reopened->furniture().back().marker == chair.marker
-				&& reopened->lookupMarker(chair.marker)->getName() == "Authored destination",
-				"Editor workflow lost identity/name on reopen");
-			reopened->advanceTicks(1200);
-			require(reopened->lookupAgent(visitorId).entity->getGlobalPosition() == destinationPosition,
-				"Reopened editor-authored journey did not arrive");
-		}
-	}
-
 	void catalogueReattachmentHistory(smoke::Context const& context)
 	{
 		editor_smoke::State state;

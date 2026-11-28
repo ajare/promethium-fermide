@@ -80,14 +80,6 @@ namespace core
 		{
 			throw SerializationException("Could not deserialize Agent tag registry");
 		}
-		// Serializable::deserialize clears the modified flag even though a
-		// legacy document just gained backfilled display Colours. Surface that
-		// here so the user is prompted to persist them.
-		if (registry->mBackfilledDisplayColour)
-		{
-			registry->mBackfilledDisplayColour = false;
-			registry->modify();
-		}
 		registry->mDocumentPath = path;
 		registry->mSavedDocumentContents = std::move(contents);
 		return registry;
@@ -2517,12 +2509,12 @@ namespace core
 			throw SerializationException("Cannot serialize an Agent tag registry with an invalid UUID");
 		}
 		serializer.beginMap("agentTagRegistry");
-		// Version 18 drops the Agent Colour property. A document written by an
-		// older version that still carries a `colour` property is refused on
-		// load rather than silently stripped: the property no longer exists,
-		// and quietly discarding authored data is the failure this format's
-		// version gates exist to prevent.
-		serializer.writeUint32("version", 18);
+		// A document must carry AgentTagRegistrySchemaVersion exactly to load.
+		// Version 18 dropped the Agent Colour property; a document from an
+		// earlier version that still carries a `colour` property is refused at
+		// the version boundary rather than silently stripped, because quietly
+		// discarding authored data is the failure this guard exists to prevent.
+		serializer.writeUint32("version", AgentTagRegistrySchemaVersion);
 		serializer.writeString("uuid", mUuid);
 		serializer.writeUint64("nextAgentTagId", mTags.nextId());
 		serializer.writeUint64("nextPropertyRevision", mNextPropertyRevision);
@@ -2653,9 +2645,15 @@ namespace core
 	{
 		serializer.beginMap("agentTagRegistry");
 		auto const version = serializer.readUint32("version");
-		if (version < 1 || version > 18)
+		// A tag registry document must carry this build's schema version exactly.
+		// There is no backward compatibility: a document from any other version
+		// is refused rather than translated, defaulted, or migrated.
+		if (version != AgentTagRegistrySchemaVersion)
 		{
-			throw SerializationException("Unsupported Agent tag registry serialization version");
+			throw SerializationException(std::format(
+				"Agent tag registry schema version {} cannot be loaded; this build "
+				"reads version {} only",
+				version, AgentTagRegistrySchemaVersion));
 		}
 		auto uuid = serializer.readString("uuid");
 		if (!uuidIsValid(uuid))
@@ -2673,7 +2671,6 @@ namespace core
 		std::set<std::string> names;
 		std::set<uint64_t> propertyRevisions;
 		uint64_t greatestPropertyRevision{ 0 };
-		bool backfilledDisplayColour{ false };
 		serializer.beginArray("tags");
 		while (serializer.nextArrayItem())
 		{
@@ -2683,18 +2680,12 @@ namespace core
 			auto tag = AgentTag::create(name);
 			// The display Colour is intrinsic tag data, not an Agent property: it
 			// has no revision and never participates in inheritance conflicts.
-			// Documents authored before it existed load without the field; those
-			// tags keep the random pastel assigned at creation and the registry is
-			// marked modified so the backfill is persisted. Editor snapshots and
-			// undo/redo always carry the field, so restores stay exact.
-			if (serializer.hasField("displayColour"))
-			{
-				serializer.beginMap("displayColour");
-				tag->setDisplayColour({ serializer.readUint8("r"),
-					serializer.readUint8("g"), serializer.readUint8("b") });
-				serializer.endMap();
-			}
-			else backfilledDisplayColour = true;
+			// Every loadable document carries it, so there is no absent-field
+			// fallback and nothing to backfill.
+			serializer.beginMap("displayColour");
+			tag->setDisplayColour({ serializer.readUint8("r"),
+				serializer.readUint8("g"), serializer.readUint8("b") });
+			serializer.endMap();
 			if (serializer.hasField("properties"))
 			{
 				bool hasWalkSpeedModifier{ false };
@@ -2721,22 +2712,15 @@ namespace core
 					auto const type = serializer.readString("type");
 					if (type != "walkSpeedModifier"
 						&& type != "heightModifier" && type != "escalatorWalkingChance"
-						&& !(version >= 2 && type == "mobilityProfile")
-						&& !(version >= 3 && type == "interactionAversion")
-						&& !(version >= 4 && type == "stairSpeedModifier")
-						&& !(version >= 5 && type == "effortAversion")
-						&& !(version >= 6 && type == "waitingAversion")
-						&& !(version >= 7 && type == "crowdAversion")
-						&& !(version >= 8 && type == "ladderSpeedModifier")
-						&& !(version >= 10 && type == "riskAversion")
-						&& !(version >= 11 && type == "routeFamiliarity")
-						&& !(version >= 12 && type == "routePersistence")
-						&& !(version >= 13 && type == "minimumRoutePlanningTime")
-						&& !(version >= 13 && type == "maximumRoutePlanningTime")
-						&& !(version >= 14 && type == "permissionAdherence")
-						&& !(version >= 16 && type == "remoteAccessPanels")
-						&& !(version >= 17 && type == "remoteBoothWindowShutters")
-						&& !(version >= 15 && (type == "objectUsage" || type == "objectUsageDistance")))
+						&& type != "mobilityProfile" && type != "interactionAversion"
+						&& type != "stairSpeedModifier" && type != "effortAversion"
+						&& type != "waitingAversion" && type != "crowdAversion"
+						&& type != "ladderSpeedModifier" && type != "riskAversion"
+						&& type != "routeFamiliarity" && type != "routePersistence"
+						&& type != "minimumRoutePlanningTime"
+						&& type != "maximumRoutePlanningTime" && type != "permissionAdherence"
+						&& type != "remoteAccessPanels" && type != "remoteBoothWindowShutters"
+						&& type != "objectUsage" && type != "objectUsageDistance")
 					{
 						throw SerializationException(std::format(
 							"Unsupported Agent property type '{}'", type));
@@ -2996,7 +2980,6 @@ namespace core
 		// available again. Freshly loaded registries start at one, so ordinary load
 		// still adopts the persisted high-water mark exactly.
 		mNextPropertyRevision = std::max(mNextPropertyRevision, nextPropertyRevision);
-		if (backfilledDisplayColour) mBackfilledDisplayColour = true;
 		return true;
 	}
 

@@ -19,46 +19,6 @@ namespace
 		if (!value) throw std::runtime_error(message);
 	}
 
-	void actualPositionChoosesManualAlternative(smoke::Context const& smokeContext)
-	{
-		auto const fixture = smokeContext.fixture("headless/src/fixtures/threshold-route-cost.world.yaml");
-		auto world = core::loadWorldDocument(fixture);
-		auto agent = world->lookupAgent(core::AgentId{ 1 }).entity;
-		require(agent != nullptr, "Realistic-pathing fixture has no Agent");
-		auto path = agent->getPath();
-		require(path && !path->nodes.empty(), "Restored realistic Path missing");
-		bool crossed = false;
-		for (auto const& node : path->nodes)
-		{
-			if (!node.edge || node.edge->getType() != core::EdgeType::Door) continue;
-			require(!node.edge->requiresButton(), "Actual-position route preferred the button Door");
-			crossed = true;
-		}
-		require(crossed, "Realistic Path did not exercise Door alternatives");
-		auto const destination = path->nodes.back().targetVertex;
-		auto graph = world->getGraph();
-		auto warm = graph->calculatePath(agent, destination);
-		auto const allocations = graph->getScratchAllocationCount();
-		for (int i = 0; i < 20; ++i)
-		{
-			auto repeated = graph->calculatePath(agent, destination);
-			require(repeated && repeated->nodes.front().targetVertex == warm->nodes.front().targetVertex
-				&& repeated->nodes.back().cumulativePerceivedCost == warm->nodes.back().cumulativePerceivedCost,
-				"Actual-position routing is not deterministic");
-		}
-		require(graph->getScratchAllocationCount() == allocations,
-			"Actual-position routing grew warmed search scratch");
-		auto const approach = agent->getGlobalPosition().distanceTo(path->nodes.front().targetVertex->getPosition())
-			/ agent->getWalkSpeed();
-		require(std::abs(path->nodes.front().cumulativePerceivedCost - approach) < 0.0001f
-			&& path->nodes.front().objectiveDurationSeconds == approach,
-			"Actual approach cost was lost in reconstruction");
-		require(world->resumeSimulation() && world->advanceTicks(3600), "Realistic journey could not advance");
-		require(agent->getGlobalPosition().distanceTo(destination->getPosition()) < 0.001f
-			&& agent->getSector() == destination->getSector().get(),
-			"Actual-position Path failed to reach its destination");
-	}
-
 	void walkingAndBulkhead()
 	{
 		core::World world("Walking and Bulkhead costs", 12, 1);

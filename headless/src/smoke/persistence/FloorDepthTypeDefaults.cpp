@@ -337,42 +337,6 @@ namespace persistence
 	// existed loads as no type opinions and draws the flat picture it drew
 	// before, with no migration pass. A document claiming to predate the
 	// feature while carrying the field did not come from this writer.
-	void theVersionGuardHoldsBothWays(smoke::Context const&)
-	{
-		auto const world = twoLayerWorld("Version guard");
-		require(world->setSectorTypeFloorDepth(core::SectorType::Location, 24).changed,
-			"type default refused in fixture");
-		auto const yaml = serialize(*world);
-		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
-			"The writer did not emit the current schema version, which the type map needs");
-		require(yaml.find("sectorTypeFloorDepths") != std::string::npos,
-			"The type map was not written at all");
-
-		// Schema 72 predates the field: a document at 72 with no field is
-		// the ordinary pre-feature case and loads clean.
-		YAML::Node preFeature = YAML::Load(yaml);
-		preFeature["version"] = 72;
-		preFeature.remove("sectorTypeFloorDepths");
-		auto const stripped = YAML::Dump(preFeature);
-		require(stripped.find("sectorTypeFloorDepths") == std::string::npos,
-			"Stripping the field from the pre-feature document left it present");
-		auto const loaded = load(stripped);
-		require(!loaded->hasSectorTypeFloorDepth(core::SectorType::Location),
-			"A pre-feature document loaded a type opinion");
-		require(loaded->layerFloorOffsetPx(1) == 0,
-			"A pre-feature document does not draw the flat picture it drew before");
-
-		// Schema 72 claiming to carry the field did not come from this
-		// writer and is refused rather than guessed at.
-		YAML::Node lying = YAML::Load(yaml);
-		lying["version"] = 72;
-		require(YAML::Dump(lying).find("sectorTypeFloorDepths") != std::string::npos,
-			"fixture: the lying document lost the field it is lying about");
-		require(refused([&] { load(YAML::Dump(lying)); }),
-			"A schema 72 document carrying the type map loaded instead of being "
-			"refused");
-	}
-
 	// Malformed entries are refused rather than half-loaded. Each of these is
 	// a document this writer could not have produced, and silently skipping
 	// one would leave the author with a scheme quietly missing a row.

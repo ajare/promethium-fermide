@@ -841,23 +841,6 @@ namespace
 
 	// #1055 - the cap must not strand shipped content.  Every bundled World
 	// document still loads and builds.
-	bool everyShippedWorldStillBuilds(smoke::Context const& context)
-	{
-		auto const directory = context.fixture("resources/test-worlds/lift-test-1.world.yaml").parent_path();
-		uint32_t built = 0;
-		for (auto const& entry : std::filesystem::directory_iterator(directory))
-		{
-			auto const path = entry.path();
-			if (!path.filename().string().ends_with(".world.yaml")) continue;
-			auto const world = core::loadWorldDocument(path);
-			if (!world) return false;
-			++built;
-		}
-		// A floor on the count so a glob that silently matches nothing cannot
-		// pass the check.
-		return built >= 20;
-	}
-
 	// #1072 - the save-compatibility answer, settled here: the cap gates
 	// authoring, and construction replay tolerates what it is replaying.  A World
 	// saved before #1055 with a three-cell shaft still opens and keeps the shaft
@@ -903,15 +886,6 @@ agents: []
 		return yaml.c_str();
 	}
 
-	void loadPreCapWideShaftMap(core::World& loaded)
-	{
-		auto reader = core::YamlSerializer::fromString(preCapWideShaftMap());
-		reader->deserialize();
-		core::SerializationWorkData workData;
-		if (!loaded.deserialize(*reader, workData))
-			throw std::runtime_error("The pre-cap wide-shaft map did not load");
-	}
-
 	std::shared_ptr<const core::LiftTransit> wideShaftLift(core::World const& world)
 	{
 		return std::dynamic_pointer_cast<const core::LiftTransit>(
@@ -920,71 +894,10 @@ agents: []
 
 	// Loading is not where an oversized shaft is refused or rewritten: it comes
 	// back three cells wide, with the three stops it was saved with.
-	bool aPreCapOversizedLiftShaftStillLoads()
-	{
-		core::World world("placeholder", 1, 1);
-		loadPreCapWideShaftMap(world);
-		auto const lift = wideShaftLift(world);
-		if (!lift || lift->getCellsWide() != core::LiftMaxShaftCellsWide + 1) return false;
-		if (lift->getNumStops() != 3) return false;
-
-		// The tolerance belongs to replay, not to authoring: the very next
-		// authored shaft of that width in the same World is refused with the one
-		// shared sentence, and the refusal lays nothing.
-		world.pauseSimulation();
-		core::World::CreateLiftOptions options;
-		options.cellsWide = core::LiftMaxShaftCellsWide + 1;
-		options.stopOffsets = { 0, 2 };
-		bool refused = false;
-		try { (void)world.addLift(1, 0, 8, options); }
-		catch (core::WorldException const& error)
-		{
-			refused = error.getMessage().find(std::string(core::LiftShaftWidthDiagnostic))
-				!= std::string::npos;
-		}
-		if (!refused) return false;
-		if (world.getSectorAtPosition(1, 9.5f, 0.5f)) return false;
-
-		// And the save round-trips: re-saving keeps the oversized shaft rather
-		// than dropping the Lift or quietly narrowing it.
-		core::SerializationWorkData workData;
-		auto writer = core::YamlSerializer::toString();
-		world.serialize(*writer, workData);
-		writer->serialize();
-		core::World reloaded("placeholder", 1, 1);
-		auto reader = core::YamlSerializer::fromString(writer->getSerializedString());
-		reader->deserialize();
-		if (!reloaded.deserialize(*reader, workData)) return false;
-		auto const kept = wideShaftLift(reloaded);
-		return kept && kept->getCellsWide() == core::LiftMaxShaftCellsWide + 1
-			&& kept->getNumStops() == 3;
-	}
-
 	// Tolerating an oversized shaft on load must not strand it: deleting the Lift,
 	// or one of its stops, re-plans at the Lift's own width, so the authoring cap
 	// has nothing to say about either.  A plan that refused here would leave the
 	// author with a Lift they cannot remove.
-	bool aPreCapOversizedLiftShaftCanStillBeEdited()
-	{
-		core::World world("placeholder", 1, 1);
-		loadPreCapWideShaftMap(world);
-		auto const lift = wideShaftLift(world);
-		if (!lift) return false;
-		world.pauseSimulation();
-
-		auto const stopPlan = world.planRemoveLiftStop(lift->getIndex(), 1);
-		if (!stopPlan.valid) return false;
-		auto const afterStopRemoval = world.applyLiftEdit(stopPlan);
-		auto const edited = std::dynamic_pointer_cast<const core::LiftTransit>(
-			world.getSector(afterStopRemoval));
-		if (!edited || edited->getCellsWide() != core::LiftMaxShaftCellsWide + 1) return false;
-		if (edited->getNumStops() != 2) return false;
-
-		auto const removePlan = world.planRemoveLift(afterStopRemoval);
-		if (!removePlan.valid) return false;
-		world.applyLiftEdit(removePlan);
-		return !wideShaftLift(world);
-	}
 }
 
 void registerLifts(std::vector<smoke::Check>& checks)

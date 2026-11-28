@@ -1,5 +1,6 @@
 #include "Checks.h"
 #include "WorldVersion.h"
+#include "AgentTagRegistryVersion.h"
 #include "TemporaryDirectory.h"
 // External Agent tag registry document workflow checks for #128 and #129.
 
@@ -44,23 +45,6 @@ namespace
 		world.serialize(*writer, workData);
 		writer->serialize();
 		return writer->getSerializedString();
-	}
-
-	void olderWorldWithoutReferenceStillLoads()
-	{
-		core::World source("Legacy", 4, 2);
-		auto yaml = serializeWorld(source);
-		require(smoke::rewriteWorldVersion(yaml, 9),
-			"The current World schema version was missing");
-
-		auto loaded = std::make_shared<core::World>("Loading", 1, 1);
-		auto reader = core::YamlSerializer::fromString(yaml);
-		reader->deserialize();
-		core::SerializationWorkData workData;
-		require(loaded->deserialize(*reader, workData), "A version-9 World did not load");
-		require(!loaded->hasAgentTagRegistryReference()
-			&& !loaded->hasAttachedAgentTagRegistry(),
-			"An older World invented an Agent tag registry");
 	}
 
 	void canonicalFilesShareOneInstanceAndDirectoriesRemainDistinct(smoke::Context const& context)
@@ -184,10 +168,9 @@ namespace
 		auto unsupportedRegistry = core::AgentTagRegistry::create();
 		unsupportedRegistry->saveTo(malformedRegistryPath.string());
 		auto unsupportedYaml = readText(malformedRegistryPath);
-		auto const version = unsupportedYaml.find("version: 18");
-		require(version != std::string::npos,
+		require(smoke::rewriteTagRegistryVersion(unsupportedYaml,
+			smoke::nextAgentTagRegistrySchemaVersion),
 			"The registry fixture did not contain the current schema version");
-		unsupportedYaml.replace(version, std::string("version: 18").size(), "version: 19");
 		writeText(malformedRegistryPath, unsupportedYaml);
 		bool unsupportedRefused{ false };
 		try
@@ -197,7 +180,7 @@ namespace
 		}
 		catch (std::exception const& error)
 		{
-			unsupportedRefused = std::string(error.what()).find("Unsupported")
+			unsupportedRefused = std::string(error.what()).find("cannot be loaded")
 				!= std::string::npos;
 		}
 		require(unsupportedRefused && !malformed->hasAgentTagRegistryReference()

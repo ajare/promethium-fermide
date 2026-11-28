@@ -343,33 +343,6 @@ namespace persistence
 	// A document written before this feature existed - schema 71, no field
 	// anywhere - loads as no depth recorded, which lifts nothing, which is
 	// the flat picture every saved World drew yesterday.
-	void aDocumentWrittenBeforeFloorDepthExistedLoadsAsNoDepth(
-		smoke::Context const&)
-	{
-		auto const world = twoLayerWorld("Pre-depth world");
-		auto document = YAML::Load(serialize(*world));
-		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
-			"The current writer is not the version this check is bumping from");
-		document["version"] = 71;
-		require(YAML::Dump(document).find("floorDepth") == std::string::npos,
-			"The fixture was supposed to bump a document that carries no "
-			  "floorDepth field");
-
-		auto const loaded = load(YAML::Dump(document));
-		require(loaded->getNumSectors() == world->getNumSectors(),
-			"The pre-depth document did not load its Sectors");
-		for (uint32_t layer = 0; layer < loaded->getLayerCount(); ++layer)
-		{
-			require(loaded->layerFloorOffsetPx(layer) == 0,
-				"Layer " + std::to_string(layer) + " of a pre-depth document "
-					"draws " + std::to_string(loaded->layerFloorOffsetPx(layer))
-					+ "px off; a document with no field must draw flat");
-			for (auto const& sector : loaded->getSectors(layer))
-				require(loaded->effectiveFloorDepth(sector->getIndex()) == 0,
-					"A Sector of a pre-depth document loaded with a depth");
-		}
-	}
-
 	// The field is behind its own schema version. A document that claims to
 	// predate the feature while carrying the field did not come from this
 	// writer, and reading it anyway would be guessing at what the bytes mean.
@@ -959,34 +932,6 @@ namespace persistence
 	// unchanged, with every Corridor following `Location` exactly as it did.
 	// No migration pass, because there is nothing to migrate from: the absence
 	// is the pre-existing state, not a hole to fill.
-	void aDocumentWrittenBeforeTheCorridorRungLoadsCorridorsOnTheirType(
-		smoke::Context const&)
-	{
-		auto const fixture = roomAndCorridorInFront("Pre-rung document");
-		require(fixture.world->setSectorTypeFloorDepth(core::SectorType::Location, 24)
-				.changed, "the fixture's type default was refused");
-		auto document = YAML::Load(serialize(*fixture.world));
-		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
-			"the current writer is not the version this check is bumping from");
-		require(YAML::Dump(document).find("corridorFloorDepth") == std::string::npos,
-			"the fixture document carries a corridor field, so bumping its version "
-				"down would not be testing a pre-rung document");
-		document["version"] = 74;
-
-		auto const loaded = load(YAML::Dump(document));
-		require(!loaded->hasCorridorFloorDepth(),
-			"A pre-rung document loaded with a corridor rung it never carried");
-		require(loaded->effectiveFloorDepth(fixture.corridor) == 24,
-			"A Corridor in a pre-rung document answers "
-				+ std::to_string(loaded->effectiveFloorDepth(fixture.corridor))
-				+ "; with no rung it follows Location at 24, which is what it did "
-				  "before #1115 existed");
-		require(loaded->effectiveFloorDepth(fixture.room) == 24,
-			"The Room in the pre-rung document stopped following its type");
-		require(loaded->layerFloorOffsetPx(1) == 24,
-			"The staircase changed for a World that never asked for it to change");
-	}
-
 	// A document claiming to predate the rung while carrying the field did not
 	// come from this writer: the pre-75 writer never emitted a corridor depth,
 	// so reading one anyway is guessing at what the bytes mean - and guessing

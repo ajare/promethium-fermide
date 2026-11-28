@@ -18,6 +18,19 @@ namespace core
 {
 	class World;
 
+	// The Agent tag registry schema version this build writes, and the only
+	// version its reader accepts. A document declaring any other version is
+	// refused at the version boundary: there is no backward compatibility, no
+	// field translation, and no migration. Bumping this constant therefore
+	// invalidates every registry document written before the bump.
+	//
+	// This is the only place the current version is written down. Checks that
+	// mean "the version this build writes" read this constant, and checks that
+	// need a document from beyond the cap derive it as
+	// `AgentTagRegistrySchemaVersion + 1` rather than hard-coding the next
+	// number, which is how a bump keeps those checks honest.
+	inline constexpr std::uint32_t AgentTagRegistrySchemaVersion{ 18 };
+
 	struct LoadedAgentTagUsage
 	{
 		World const* world{ nullptr };
@@ -31,11 +44,6 @@ namespace core
 		std::string mUuid;
 		EntityRegistry<AgentTagId, AgentTag> mTags;
 		uint64_t mNextPropertyRevision{ 1 };
-		// Set by deserializeImpl when a parsed document predates intrinsic tag
-		// display Colours; loadFrom turns it into dirty state after the base
-		// deserialize clears the modified flag. Editor snapshots always carry
-		// the field, so undo/redo restores never set it.
-		bool mBackfilledDisplayColour{ false };
 		// The exact bytes last loaded or saved provide optimistic concurrency for
 		// this independently persisted document. A save never silently overwrites
 		// a different on-disk revision.

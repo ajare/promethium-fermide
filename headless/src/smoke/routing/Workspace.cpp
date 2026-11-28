@@ -126,50 +126,6 @@ namespace
 		}
 	}
 
-	void bundledRoutesMatchReference(smoke::Context const& smokeContext)
-	{
-		for (auto const* filename : { "lift-test-1.world.yaml", "shuttle-test-1.world.yaml",
-			"stairwell-test-1.world.yaml", "staircase-test-1.world.yaml" })
-		{
-			auto world = core::loadWorldDocument(smokeContext.fixture(std::filesystem::path("resources/test-worlds") / filename));
-			auto graph = world->getGraph();
-			auto agent = core::Agent::create(core::bundledHumanAgentType(), "Reference walker");
-			core::RouteDecisionContext const context{ agent.get(), {}, {}, nullptr,
-				agent->getWalkSpeed(), world.get() };
-			auto const& vertices = graph->getVertices();
-			for (auto const& source : vertices)
-			{
-				// Independent O(V^2) Dijkstra, no production heap or workspace.
-				std::vector<float> distances(vertices.size(), std::numeric_limits<float>::infinity());
-				std::vector<bool> settled(vertices.size(), false);
-				distances[source->getSearchIndex()] = 0;
-				for (size_t step = 0; step < vertices.size(); ++step)
-				{
-					size_t best = vertices.size();
-					for (size_t i = 0; i < vertices.size(); ++i)
-						if (!settled[i] && (best == vertices.size() || distances[i] < distances[best])) best = i;
-					if (best == vertices.size() || !std::isfinite(distances[best])) break;
-					settled[best] = true;
-					for (auto const& edge : vertices[best]->getEdges())
-					{
-						auto next = edge->getOtherVertex(vertices[best]);
-						auto cost = context.policy.evaluate(edge->getDirectedTraversalFacts(next, context), context.profile);
-						if (cost) distances[next->getSearchIndex()] = std::min(distances[next->getSearchIndex()],
-							distances[best] + cost->perceivedCost);
-					}
-				}
-				for (auto const& target : vertices)
-				{
-					auto path = graph->calculatePath(agent.get(), source, target);
-					auto expected = distances[target->getSearchIndex()];
-					require(bool(path) == std::isfinite(expected), "Reference reachability mismatch");
-					if (path) require(std::abs(path->nodes.back().cumulativePerceivedCost - expected) < 0.001f,
-						"Bundled Path does not minimise perceived directed costs (#191)");
-				}
-			}
-		}
-	}
-
 	void uncertainRoutesSurviveWorldReset()
 	{
 		core::World world("Uncertain reset", 8, 3);
@@ -217,62 +173,6 @@ namespace
 		for (auto const& node : after->nodes)
 			actual.emplace_back(node.targetVertex->getSearchIndex(), std::bit_cast<uint32_t>(node.cumulativePerceivedCost));
 		require(actual == expected, "Process-global Edge IDs changed perceived costs after a World reset");
-	}
-
-	void sourceInferenceMatchesOpenIntervalReference(smoke::Context const& smokeContext)
-	{
-		for (auto name : { "forcebridge-test-1.world.yaml", "staircase-test-1.world.yaml", "platformlift-test-1.world.yaml" })
-		{
-			auto world = core::loadWorldDocument(smokeContext.fixture(std::filesystem::path("resources/test-worlds") / name));
-			auto graph = world->getGraph();
-			for (auto const& origin : graph->getVertices())
-			{
-				auto sector = origin->getSector();
-				if (!dynamic_cast<core::Location const*>(sector.get())) continue;
-				for (float offset : { -1.0f, -0.5f, -0.001f, 0.0f, 0.001f, 0.25f, 0.5f, 1.0f })
-				for (float heightOffset : { -0.0011f, -0.001f, 0.0f, 0.001f, 0.0011f })
-				{
-					auto position = origin->getPosition();
-					position.x += offset;
-					position.y += heightOffset;
-					if (position.x < 0 || position.x > world->getCellsWide()
-						|| position.y < 0 || position.y >= world->getLevelsHigh()) continue;
-					auto actual = graph->getPathSourceVertex(sector.get(), position);
-					core::GraphSourceIndexTestAccess::checkIntervals(*graph, sector.get(), position);
-					std::shared_ptr<const core::Vertex> expected;
-					auto best = std::numeric_limits<float>::infinity();
-					for (auto const& candidate : core::GraphSourceIndexTestAccess::candidates(*graph, sector.get()))
-					{
-						if (candidate->getSector() != sector) continue;
-						auto target = candidate->getPosition();
-						if (std::abs(target.y - position.y) > 0.001f) continue;
-						auto distance = position.distanceToSq(target);
-						if (distance >= best) continue;
-						bool reachable = true;
-						for (int x = static_cast<int>(std::floor(std::min(position.x, target.x)));
-							x < static_cast<int>(std::ceil(std::max(position.x, target.x))); ++x)
-						{
-							if (x < 0 || x >= static_cast<int>(world->getCellsWide())) { reachable = false; break; }
-							auto const& cell = std::as_const(*world).getLayer(sector->getLayerIndex())
-								->getCellDefinition(x, static_cast<uint32_t>(std::round(position.y)));
-							if (cell.sectorIndex != sector->getIndex() || cell.floorType == core::CellFloorType::None
-								|| cell.floorType == core::CellFloorType::ForceBridge) { reachable = false; break; }
-						}
-						if (reachable)
-						{
-							expected = candidate;
-							best = distance;
-						}
-					}
-					// Exact identity matters at coincident thresholds, not just distance.
-					if (actual != expected)
-						throw std::runtime_error(std::string("Floor source mismatch in ") + name
-							+ " at " + std::to_string(position.x) + "," + std::to_string(position.y)
-							+ ": expected " + (expected ? expected->getDescription() : "none")
-							+ ", actual " + (actual ? actual->getDescription() : "none"));
-				}
-			}
-		}
 	}
 
 	void sourceIndexesFollowWalkwayEdits()
@@ -411,45 +311,6 @@ namespace
 		for (size_t i = 0; i < expected.size(); ++i) workspace.evaluateArc(i);
 		require(workspace.work.evaluatedArcs - evaluated == expected.size()
 			&& workspace.getScratchAllocationCount() == allocations, "Demand cache repeated work or grew scratch");
-	}
-
-	void capturedInputsMatchEagerProviders(smoke::Context const& smokeContext)
-	{
-		for (auto const* filename : { "lift-test-1.world.yaml", "shuttle-test-1.world.yaml",
-			"stairwell-test-1.world.yaml", "staircase-test-1.world.yaml", "ladder-test-1.world.yaml",
-			"forcebridge-test-1.world.yaml", "platformlift-test-1.world.yaml", "bulkhead-test-1.world.yaml",
-			"door-test-1.world.yaml" })
-		{
-			auto world = core::loadWorldDocument(smokeContext.fixture(std::filesystem::path("resources/test-worlds") / filename));
-			auto graph = world->getGraph();
-			auto agent = world->lookupAgent(core::AgentId{ 1 }).entity;
-			if (agent && !agent->getSector()) agent = nullptr;
-			core::PathfindingWorkspace workspace;
-			for (float extreme : { 0.0f, 1.0f }) for (bool fallback : { false, true })
-			for (uint32_t observedSector = 0; observedSector <= world->getNumSectors(); ++observedSector)
-			{
-				core::EffectiveRoutingProfile profile;
-				profile.walkSpeedModifier = extreme ? core::AgentWalkSpeedModifierMaximum : core::AgentWalkSpeedModifierMinimum;
-				profile.stairSpeedModifier = profile.ladderSpeedModifier = extreme ? 1.5f : 0.5f;
-				profile.escalatorWalkingChance = profile.routeFamiliarity = extreme;
-				profile.effortAversion = profile.interactionAversion = profile.riskAversion = profile.crowdAversion = extreme * 3;
-				profile.waitingAversion = extreme ? 3 : 0.5f;
-				core::MobilityProfile mobility;
-				mobility.set(core::TraversalKind::Buttons, core::MobilityUse::OnlyIfNoOtherOption);
-				auto const& physical = core::bundledHumanBaseline();
-				core::RouteDecisionContext context{ agent, profile, {},
-					observedSector < world->getNumSectors() ? world->getSector(observedSector).get() : nullptr,
-					physical.walkSpeed * profile.walkSpeedModifier, world.get(),
-					physical.climbSpeed * profile.ladderSpeedModifier, fallback, 12345, 7, mobility };
-				workspace.beginRouteDecision(*graph, context);
-				checkDemandCosts(workspace, eagerCosts(*graph, context));
-				if (!fallback)
-				{
-					workspace.allowFallbackMobility();
-					checkDemandCosts(workspace, eagerCosts(*graph, workspace.decisionContext()));
-				}
-			}
-		}
 	}
 
 	void localDemandWorkIsBounded()

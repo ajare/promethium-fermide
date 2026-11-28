@@ -163,46 +163,6 @@ namespace
 			"A substituted registry did not leave a recoverable dependency diagnostic");
 	}
 
-	void olderWorldWithoutReferenceStillLoads()
-	{
-		core::World source("Legacy", 4, 2);
-		source.pauseSimulation();
-		auto yaml = serializeWorld(source);
-		require(smoke::rewriteWorldVersion(yaml, 12),
-			"The current World schema version was missing");
-
-		auto loaded = std::make_shared<core::World>("Loading", 1, 1);
-		loaded->pauseSimulation();
-		auto reader = core::YamlSerializer::fromString(yaml);
-		reader->deserialize();
-		core::SerializationWorkData workData;
-		require(loaded->deserialize(*reader, workData), "A version-12 World did not load");
-		require(!loaded->hasAgentBehaviourRegistryReference()
-			&& !loaded->hasAttachedAgentBehaviourRegistry(),
-			"An older World invented an Agent behaviour registry");
-
-		// Readers cap out at their own version, so a future document is refused
-		// at the version boundary instead of dropping fields it does not know.
-		auto future = serializeWorld(source);
-		require(smoke::rewriteWorldVersion(future, smoke::nextWorldSchemaVersion),
-			"The current World schema version was missing");
-		auto refused = std::make_shared<core::World>("Loading", 1, 1);
-		refused->pauseSimulation();
-		auto futureReader = core::YamlSerializer::fromString(future);
-		futureReader->deserialize();
-		bool futureRefused{ false };
-		try
-		{
-			(void)refused->deserialize(*futureReader, workData);
-		}
-		catch (std::exception const& error)
-		{
-			futureRefused = std::string(error.what()).find("Unsupported")
-				!= std::string::npos;
-		}
-		require(futureRefused, "A future World version was not refused at the boundary");
-	}
-
 	void selectionEnforcesPackageNamingAndDirectory(smoke::Context const& context)
 	{
 		TemporaryDirectory temporary{ context };

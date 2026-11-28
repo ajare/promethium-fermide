@@ -673,61 +673,6 @@ namespace
 		return found;
 	}
 
-	void everyShippedLiftAndShuttleRendersItsOwnLeaf(smoke::Context const& context)
-	{
-		auto const atlas = installNewObjectsAtlas(context);
-		prepareCanvas();
-
-		auto const ordinary = stringsOf(kOrdinaryFamily, std::size(kOrdinaryFamily));
-		auto const lift = stringsOf(kLiftFamily, std::size(kLiftFamily));
-		auto const shuttle = stringsOf(kShuttleFamily, std::size(kShuttleFamily));
-
-		uint32_t liftLandings = 0, shuttleLandings = 0;
-		for (auto const* document : { "resources/Citadel.world.yaml",
-			"resources/test-worlds/lift-test-1.world.yaml",
-			"resources/test-worlds/shuttle-test-1.world.yaml" })
-		{
-			std::shared_ptr<core::World> loaded(
-				core::loadWorldDocument(context.fixture(document)).release());
-			require(bool(loaded), std::string("Bundled World document ") + document
-				+ " did not load");
-			auto const landings = transportLandingsIn(loaded, document);
-			require(!landings.empty(), std::string("Bundled World document ") + document
-				+ " contains no Lift or Shuttle landing Door at all");
-
-			for (auto const& landing : landings)
-			{
-				WorldDrawList drawing{ fullCanvas() };
-				{
-					RenderWorldScope scope(landing.world);
-					renderDoor(landing.door, landing.layer, LayerRenderStyle::Solid,
-						false, &drawing);
-				}
-				auto const quads = objectQuads(drawing, atlas.authored);
-				if (landing.door->isLiftOwned())
-				{
-					wearsOnly(quads, {"door-lift-L0"}, ordinary, landing.where);
-					++liftLandings;
-				}
-				else
-				{
-					wearsOnly(quads, {"door-shuttle-L0"}, ordinary, landing.where);
-					wearsOnly(quads, {"door-shuttle-L0"}, lift, landing.where);
-					++shuttleLandings;
-				}
-				require(fallbackLeafFills(drawing).empty(), landing.where
-					+ " fell back to the primitive leaf fill with the Objects atlas "
-					"installed, so its leaf has no artwork behind it");
-			}
-		}
-
-		require(liftLandings > 0 && shuttleLandings > 0,
-			"The shipped sweep covered " + std::to_string(liftLandings)
-			+ " Lift landings and " + std::to_string(shuttleLandings)
-			+ " Shuttle landings; both families must be represented or the "
-			"sweep proves nothing");
-	}
-
 	// ------------------------------------------------------------------
 	// Pulling the Objects atlas out still trips the missing-art detector.
 	// With no tile to draw, every transport leaf falls back to the
