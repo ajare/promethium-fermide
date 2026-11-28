@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <set>
 #include <string>
 
 #include <mpp/Scene.h>
@@ -168,68 +167,6 @@ std::string selectWorldSectorImageSet(std::string const& name);
 std::string selectWorldObjectImageSet(std::string const& name);
 std::string selectWorldAgentImageSet(std::string const& name);
 std::string selectWorldFurnitureImageSet(std::string const& name);
-
-// Installs one Layer's own Sector sheet under `name`, beside the sheet the
-// Sector slot carries, without changing which sheet the draw path draws.
-//
-// This is what makes a Layer binding visible (#1091). The per-Layer
-// resolution added in #1090 already asks the install registry for the name
-// a Layer binds; what it could not do is put a sheet there, because every
-// install entry point above takes the drawn sheet with it. A Layer bound to
-// `name` draws this sheet; every Layer that binds nothing keeps drawing the
-// World's selected sheet, exactly as it did before this was called.
-//
-// The install is done once per distinct name and the answer is kept, so a
-// caller may ask for the same sheet every frame and pay for a lookup. A
-// reload drops the kept answers, so the next ask installs from disk again.
-//
-// The answer has the same shape as the four selections above: empty means
-// the sheet is installed and resolves, and anything else is the reason it
-// is not - a set that is not an ImageSet, one whose tileset cannot be
-// paired, or there being no render stack at all. That reason is what the
-// Layers table shows on the combo (#1091).
-//
-// A refused name still leaves a sheet installed under itself. Every failure
-// shape - the name missing, the name naming something that is not an Image
-// set, a set whose tileset will not pair - puts a sheet in the registry and
-// paints that Layer the missing-art magenta, so a binding the author can go
-// and fix is visible on the canvas rather than looking like a Layer that
-// binds nothing (#1096).
-std::string installWorldLayerSectorImageSet(std::string const& name);
-
-// Brings down every Layer Sector sheet the render stack took up that no
-// Layer binds any more, and returns how many came down (#1097).
-//
-// `stillBound` is the set of sheet names a Layer still binds - the names
-// the caller has just installed through the entry above. Every sheet the
-// stack holds under a name missing from that set is artwork nothing points
-// at. Until this existed the stack carried all of them until it was
-// destroyed: unbinding a Layer never released the sheet it had been using,
-// so a long editor session that cycled the Layers table through the
-// manifest's Image sets held every one of them.
-//
-// The held set was always bounded - by the number of distinct Image set
-// names the application ships, which is single digits - so this is a
-// correctness gap being closed rather than a leak being stopped. What
-// changes is that the stack no longer holds what nothing points at.
-//
-// The batches binding a released sheet are dropped in the same call, so no
-// sheet is released while a live batch still binds its texture; the next
-// frame rebuilds whatever it needs. The caller must ask at a point where no
-// frame is mid-draw - both hosts ask from their per-frame artwork sync,
-// which runs before anything is recorded or submitted and after the
-// previous frame has been presented.
-//
-// A sheet another consumer also holds stays up: this gives back the
-// reference the render stack took and no more, the same unload symmetry the
-// Map load guard keeps (#1092).
-//
-// Returns the number of sheets released. Zero means either that nothing was
-// unbound or that there is no render stack to release from; unlike the four
-// atlas selections above, an empty answer here makes no claim that
-// something succeeded, so no diagnostic is needed.
-std::size_t releaseUnboundWorldLayerSectorSheets(
-	std::set<std::string> const& stillBound);
 
 // Reloads the artwork the stack draws from, off disk, the definitions and
 // the images both.

@@ -474,113 +474,6 @@ namespace
 				[this] { installSectorSlotArtwork(); });
 		}
 
-		// Takes up one Layer's own Sector sheet: acquires the named Image set
-		// and installs it in the keyed registry under its own name, leaving
-		// the drawn sheet where the World's selection put it (#1091).
-		//
-		// The install is done once per distinct name and the result is kept,
-		// so a caller may ask for the same sheet every frame and pay for the
-		// lookup only. The answer is the sheet's install diagnostic: empty
-		// when the sheet is installed and resolves, and otherwise the reason
-		// it is not, which is what the Layers table shows on the combo.
-		//
-		// A name that is the Sector slot's own is answered with that slot's
-		// diagnostic rather than installed a second time: the sheet is
-		// already in the registry under that name, and installing it again
-		// through the alongside path would replace the slot's entry with a
-		// copy of itself while the slot still believes it owns it.
-		//
-		// A name that resolves to nothing still gets a sheet - the empty one.
-		// The refusal alone is not enough here. An authored binding is
-		// something the author can go and fix, and if the name is simply
-		// absent from the registry the draw resolve falls through to the
-		// World's sheet, so the broken Layer quietly wears the rest of the
-		// World's artwork and nothing on screen says the binding is wrong.
-		// The empty sheet makes that Layer paint magenta, which is what the
-		// spec asks a missing or wrong-kind per-Layer sheet to do (#1096).
-		std::string installLayerSectorImageSet(std::string const& name)
-		{
-			if (name.empty()) return "No Image set is named for the Layer";
-			if (name == mAtlases.sectorName) return mAtlases.sectorDiagnostic;
-			auto const taken = mLayerSheetDiagnostics.find(name);
-			if (taken != mLayerSheetDiagnostics.end()) return taken->second;
-
-			std::string diagnostic;
-			try
-			{
-				// The acquisition is held in the same map the batch-binding
-				// path holds a named sheet in (#1089), because it is the same
-				// thing: a Sector sheet this stack drew with and cannot let go
-				// of while a frame still points at its texture. Looked up before
-				// it is taken up, because acquiring a sheet this stack already
-				// holds would put a second reference on it for nothing and have
-				// nowhere to give the first one back.
-				auto const held = mSectorSheets.hold(*mResources, name);
-				mAtlasInstaller.installSectorSheet(name, held, diagnostic);
-			}
-			catch (std::exception const& error)
-			{
-				diagnostic = error.what();
-				// The throw means nothing was installed under this name above,
-				// so the registry would answer a resolve for it with nothing
-				// and the Layer would draw the World's sheet. Give the name a
-				// presence instead: the empty sheet resolves, and every cell of
-				// the Layer asks it for a tile it does not have and paints the
-				// missing-art magenta. The World still loads and plays; only
-				// this Layer's picture changes (#1096).
-				mAtlasInstaller.installEmptySectorSheet(name);
-			}
-			mLayerSheetDiagnostics.emplace(name, diagnostic);
-			return diagnostic;
-		}
-
-		// Brings down every Sector sheet this stack took up that no Layer
-		// binds any more (#1097).
-		//
-		// `stillBound` is the set of sheet names a Layer still binds - the
-		// names the caller just installed, which is everything the frame
-		// ahead draws with. Anything held besides those is artwork nothing
-		// points at, and holding it until the stack died was the gap this
-		// closes.
-		//
-		// The order is the whole of the safety argument. A batch owns the
-		// texture its triangles came from, so releasing a sheet under a slot
-		// that still binds it is the one thing that must not happen; the
-		// slots that bind a released sheet are therefore dropped before the
-		// release, in this call. A dropped slot is not lost - the next frame
-		// rebuilds whatever it needs through `prepareSlots`, which treats a
-		// slot with no renderers as one to create - so what this costs is one
-		// batch rebuild per sheet that came down, and nothing at all on a
-		// frame where nothing was unbound.
-		//
-		// The caller is responsible for asking at a point where no frame is
-		// mid-draw. Both hosts do: the editor and the game call this from
-		// their per-frame artwork sync, which runs before anything is
-		// recorded or submitted, with the previous frame already presented.
-		//
-		// A sheet another consumer also holds stays up. This gives back the
-		// reference this stack took and no more, which is the same unload
-		// symmetry the Map load guard keeps (#1092).
-		std::size_t releaseUnboundSectorSheets(std::set<std::string> const& stillBound)
-		{
-			auto const going = mSectorSheets.unbound(stillBound);
-			if (going.empty()) return 0;
-			for (auto& slot : mSlots)
-			{
-				if (slot.sectorSheet.empty()) continue;
-				if (std::find(going.begin(), going.end(), slot.sectorSheet)
-					== going.end())
-					continue;
-				remove(slot);
-			}
-			// Each Layer sheet's cached install answer goes with the sheet.
-			// The answer describes an install this stack no longer holds, and
-			// leaving it behind would have a later re-bind report the old
-			// install instead of running a new one (#1091).
-			for (auto const& name : going) mLayerSheetDiagnostics.erase(name);
-			return mSectorSheets.release(*mResources, going);
-		}
-
 		std::string selectAgentImageSet(std::string const& name)
 		{
 			return selectImageSet(mAtlases.agentName, mAtlases.agent,
@@ -691,11 +584,6 @@ namespace
 			// here to write over the slot's record of it.
 			if (auto const* sheet = sector.find(mAtlases.sectorName))
 				mAtlases.sectorDiagnostic = sheet->diagnostic;
-			// Every Layer sheet drops its cached install answer, so the next
-			// sync asks for the sheet again and gets the answer this reload
-			// produced rather than the one it left the first time (#1091).
-			mLayerSheetDiagnostics.clear();
-
 			// The three object-shaped slots. They are not Sector sheets and so
 			// are not in that registry: each is one sheet, held by the slot that
 			// draws it. Three of them share one `Image`, so the same resource
@@ -1134,21 +1022,7 @@ namespace
 		// stack has taken up in order to bind a batch to it (#1089), held
 		// under the name it was installed as. The batch owns its texture, so
 		// the acquisition outlives every frame that drew with it.
-		//
-		// It is no longer held until the stack dies. `releaseUnboundSectorSheets`
-		// brings down every sheet no Layer binds, dropping the slots that bind
-		// it in the same call so nothing is ever released under a live batch
-		// (#1097). What is left held between those calls is bounded either
-		// way by the distinct Image set names the application ships - single
-		// digits - so this closes a correctness gap rather than stopping a
-		// leak.
 		pf::render::SectorSheetHoldings mSectorSheets;
-		// Each Sector sheet taken up for a Layer binding, against the install
-		// diagnostic that sheet left behind (#1091). Kept apart from the
-		// resources because the question the Layers table asks is about the
-		// install, and because an empty diagnostic is a result worth caching
-		// exactly as much as a refusal is.
-		std::map<std::string, std::string> mLayerSheetDiagnostics;
 		mpp::ScenePtr mScene;
 		// Both images are composited later by the caller, so neither canvas may
 		// overwrite the other's offscreen texture during the same frame.
@@ -1246,40 +1120,6 @@ std::string selectWorldFurnitureImageSet(std::string const& name)
 {
 	if (!gStack) return kNoRenderStack;
 	return gStack->selectFurnitureImageSet(name);
-}
-
-// Takes up one Layer's Sector sheet through the live stack. A missing stack
-// is reported the same way the four selections report it: an empty answer
-// here would read as "installed" to a panel showing the diagnostic, which
-// is the mistake #1034 was about.
-std::string installWorldLayerSectorImageSet(std::string const& name)
-{
-	if (!gStack) return kNoRenderStack;
-	return gStack->installLayerSectorImageSet(name);
-}
-
-// Brings down every Layer Sector sheet the live stack took up that
-// `stillBound` does not name, and returns how many came down (#1097).
-//
-// `stillBound` is the set of sheet names a Layer still binds - the names
-// the caller has just installed. A name held by the stack and missing from
-// that set is artwork nothing points at, and it used to sit there until the
-// stack was destroyed even after the Layer that asked for it was unbound.
-//
-// The batches binding a released sheet are dropped in the same call, so no
-// sheet is ever released while a live batch still binds its texture. The
-// caller is responsible for asking at a point where no frame is mid-draw;
-// both hosts ask from their per-frame artwork sync, before anything is
-// recorded or submitted.
-//
-// With no render stack there is nothing held and nothing to release, which
-// reads back as zero - the same zero a frame that unbound nothing gives.
-// Unlike the atlas selections above, an empty answer here is not a claim
-// that something succeeded, so a missing stack needs no separate report.
-std::size_t releaseUnboundWorldLayerSectorSheets(std::set<std::string> const& stillBound)
-{
-	if (!gStack) return 0;
-	return gStack->releaseUnboundSectorSheets(stillBound);
 }
 
 // Installs the World's selected Objects atlas (#1022). Returns the
