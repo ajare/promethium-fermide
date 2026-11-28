@@ -634,21 +634,19 @@ namespace core
 
 	public:
 
-		// What the World keeps about one Layer: its name, and the Layer Image set its
-		// Sectors draw their surfaces from.  The two travel together on purpose, so
-		// that adding a Layer, renaming it and deleting it each act on one record
-		// rather than on two index-aligned lists that can drift apart.
+		// What the World keeps about one Layer: its name.  The record stays a record
+		// rather than a bare string so that adding a Layer, renaming it and deleting
+		// it each act on one thing, and so the Layer table in the document keeps the
+		// shape it has had since schema 71.
 		//
-		// `sectorImageSet` holding nothing (nullopt) is the inherit state: the Layer
-		// draws the World's sector Image set, exactly as every Layer did before the
-		// binding existed.  An empty *name* is deliberately not the inherit state -
-		// an empty atlas name already means "names nothing, draws magenta" in the
-		// World's atlas-selection family, and one value answering two different
-		// questions is how a clear becomes an accident.
+		// The Layer Image set this record used to carry is gone (#1125).  Every Layer
+		// draws the World's sector Image set, so there is no per-Layer artwork
+		// opinion left to store; a pre-76 document that carries one has it read and
+		// dropped.  Should a second per-Layer fact ever be worth keeping, it belongs
+		// here rather than in a parallel list.
 		struct LayerInfo
 		{
 			std::string name;
-			std::optional<std::string> sectorImageSet;
 		};
 
 		static CreateDoorOptions ManualDoor1Options, RemoteControlledDoor1Options, UnavailableDoor1Options;
@@ -2435,15 +2433,6 @@ namespace core
 
 		std::string const& getLayerName(uint32_t layerIndex) const;
 		void setLayerName(uint32_t layerIndex, std::string name);
-
-		// The Layer Image set bound to one Layer.  nullopt reads as inherit: the
-		// Layer draws the World's sector Image set.  Setting nullopt clears the
-		// binding back to inherit; setting a name binds the Layer to that Image set,
-		// and an empty name binds it to a name that resolves to nothing.  The
-		// binding is artwork-only: it changes no traversal, capacity or simulation
-		// state.
-		std::optional<std::string> const& layerSectorImageSet(uint32_t layerIndex) const;
-		void setLayerSectorImageSet(uint32_t layerIndex, std::optional<std::string> sectorImageSet);
 
 		// Appends a new back-most Layer with the default name and returns its index.
 		// Throws if the World already has CORE_MAX_LAYERS layers.

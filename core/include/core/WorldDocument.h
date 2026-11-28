@@ -28,7 +28,7 @@ namespace core
 	// Per-feature minimums (a field requiring "version N or later") stay explicit
 	// literals: they pin a historical floor, not the current version, and must
 	// not move when the current version moves.
-	inline constexpr std::uint32_t WorldSchemaVersion{ 75 };
+	inline constexpr std::uint32_t WorldSchemaVersion{ 76 };
 
 	enum class WorldDocumentFormat
 	{

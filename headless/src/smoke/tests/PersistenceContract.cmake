@@ -45,12 +45,9 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     agentRestoreRejectsBackgroundAndUnreachableDestination
     worldLayerNamesRoundTrip
     addedLayersAppendToTheBackAndRoundTrip
-    layerImageSetsRoundTripThroughBothFormats
-    aLayerWithNoSectorImageSetFieldOnTheWireInherits
-    aLegacyLayerNameOnlyDocumentLoadsEveryLayerInheriting
+    aPreRemovalLayerSheetDocumentLoadsDrawingTheWorldsSheet
+    aLegacyLayerNameOnlyDocumentStillLoadsItsLayerNames
     aLayerTableThatDisagreesWithTheLayerCountIsRefused
-    addingAndDeletingALayerKeepsEachBindingWithItsLayer
-    anEmptyLayerImageSetNameIsNotTheInheritState
     layerCountIsCappedAtCoreMaxLayers
     oversizedWorldDimensionsAreRefusedBeforeCellAccess
     levelsHaveNamesLimitsAndCascadingDeletion

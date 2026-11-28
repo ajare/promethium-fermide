@@ -29,13 +29,11 @@ namespace persistence
 	void agentRestoreRejectsBackgroundAndUnreachableDestination(smoke::Context const&);
 	void worldLayerNamesRoundTrip(smoke::Context const&);
 	void addedLayersAppendToTheBackAndRoundTrip(smoke::Context const&);
-	// Layer Image set: the per-Layer Sector artwork binding, on the document.
-	void layerImageSetsRoundTripThroughBothFormats(smoke::Context const&);
-	void aLayerWithNoSectorImageSetFieldOnTheWireInherits(smoke::Context const&);
-	void aLegacyLayerNameOnlyDocumentLoadsEveryLayerInheriting(smoke::Context const&);
+	// The Layer table on the document: names round-trip, and a pre-removal
+	// document's per-Layer Sector sheet is read and dropped (#1125).
+	void aPreRemovalLayerSheetDocumentLoadsDrawingTheWorldsSheet(smoke::Context const&);
+	void aLegacyLayerNameOnlyDocumentStillLoadsItsLayerNames(smoke::Context const&);
 	void aLayerTableThatDisagreesWithTheLayerCountIsRefused(smoke::Context const&);
-	void addingAndDeletingALayerKeepsEachBindingWithItsLayer(smoke::Context const&);
-	void anEmptyLayerImageSetNameIsNotTheInheritState(smoke::Context const&);
 	void layerCountIsCappedAtCoreMaxLayers(smoke::Context const&);
 	void oversizedWorldDimensionsAreRefusedBeforeCellAccess(smoke::Context const&);
 	void levelsHaveNamesLimitsAndCascadingDeletion(smoke::Context const&);

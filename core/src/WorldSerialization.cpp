@@ -844,6 +844,16 @@ namespace core
 		// carries no such field, so it loads with no rung, every Corridor
 		// following `Location` exactly as it always did, and no migration
 		// pass.
+		// Version 76 removes the per-Layer Sector sheet. A Layer's record in the
+		// `layers` table carries its name and nothing else, because every Layer
+		// draws the World's sector Image set (#1125). A pre-76 document that had
+		// bound a Layer writes a `sectorImageSet` field inside that Layer's record;
+		// the reader neither asks for it nor carries it, so the field is dropped
+		// silently and the Layer draws the World's sheet. Nothing is refused and
+		// nothing is migrated - the binding was artwork only, and its absence
+		// changes no traversal, capacity, pathing or simulation state. The bump is
+		// what tells a World that never carried bindings apart from one that
+		// carried them and dropped them on the way in.
 		serializer.writeUint32("version", WorldSchemaVersion);
 		serializer.writeString("sectorImageSet", mSectorImageSetResourceName);
 		serializer.writeString("objectImageSet", mObjectImageSetResourceName);
@@ -887,9 +897,10 @@ namespace core
 		serializer.writeUint64("randomSeed", mRandomSeed);
 		serializer.writeUint32("cellsWide", mCellsWide);
 		serializer.writeUint32("levelsHigh", mLevelsHigh);
-		// The Layer table: one named-field record per Layer.  A Layer that inherits
-		// writes no `sectorImageSet` field at all, so the inherit state is the
-		// absence of a field rather than a sentinel string a reader has to remember.
+		// The Layer table: one named-field record per Layer, carrying the Layer's
+		// name.  No per-Layer `sectorImageSet` is written (#1125) - every Layer
+		// draws the World's sector Image set, so there is no per-Layer artwork
+		// state left to record.
 		serializer.writeUint32("layerCount", getLayerCount());
 
 		serializer.beginArray("levelNames");
@@ -900,7 +911,6 @@ namespace core
 		{
 			serializer.beginMap("");
 			serializer.writeString("name", layer.name);
-			if (layer.sectorImageSet) serializer.writeString("sectorImageSet", *layer.sectorImageSet);
 			serializer.endMap();
 		}
 		serializer.endArray();
@@ -2017,11 +2027,12 @@ namespace core
 				LayerInfo info;
 				info.name = serializer.readString("name", true,
 					defaultLayerName(static_cast<uint32_t>(layerInfos.size())));
-				// An absent `sectorImageSet` is the inherit state, not an empty name.
-				if (serializer.hasField("sectorImageSet"))
-				{
-					info.sectorImageSet = serializer.readString("sectorImageSet");
-				}
+				// A pre-76 Layer record may carry a `sectorImageSet` field.  It is
+				// not read (#1125): the named-field reader only asks for what it
+				// keeps, so the field is dropped silently and the Layer draws the
+				// World's sector Image set like every other Layer.  Refusing the
+				// document for an artwork-only field nobody can set any more would
+				// turn a removal into a breaking change for the author's files.
 				serializer.endMap();
 				layerInfos.push_back(std::move(info));
 			}

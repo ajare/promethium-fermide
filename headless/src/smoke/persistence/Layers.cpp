@@ -5,6 +5,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/Exceptions.h"
@@ -16,6 +17,7 @@
 #include "core/Door.h"
 #include "core/DoorSectorObject.h"
 #include "core/SerializationException.h"
+#include "core/WorldDocument.h"
 #include "core/LadderTransit.h"
 #include "core/LiftTransit.h"
 #include "core/ShuttleTransit.h"
@@ -35,9 +37,9 @@ namespace persistence
 
 	namespace
 	{
-		// One World saved into one format, read back into a World of the reader's
-		// own.  Both formats carry the Layer table, so a binding has to survive
-		// each of them rather than only the one a check happened to write.
+		// One World saved into one format.  Both formats carry the Layer table, so a
+		// Layer check that means something about the document has to mean it in
+		// each of them rather than only the one it happened to write.
 		std::string writeWorld(core::World const& world, bool binary)
 		{
 			core::SerializationWorkData work;
@@ -68,20 +70,78 @@ namespace persistence
 			return world;
 		}
 
-		// A Layer's binding spelled for an assertion: the sheet name, or the word
-		// inherit when the Layer carries no binding at all.
-		std::string bindingText(core::World const& world, uint32_t layer)
+		// The last World schema version that wrote a per-Layer Sector sheet.  A
+		// pre-removal document declares this; schema 76 (#1125) writes no such
+		// field and asks for none.  A historical floor, so an explicit literal
+		// rather than something derived from the version this build writes.
+		constexpr std::uint32_t kLastVersionThatWroteALayerSheet{ 75 };
+
+		// The binary envelope is the 8-byte magic and a 16-bit envelope version.
+		// Everything after it is one encoded node, which is what nests inside a
+		// document, so stripping the envelope leaves the bytes a document really
+		// carries for one value.
+		constexpr size_t kBinaryEnvelopeBytes{ 8 + sizeof(uint16_t) };
+
+		// One Layer record encoded the way the binary writer encodes it: a map of
+		// named fields.  With no sheet this is what this build writes; with a
+		// sheet it is what schema 75 wrote for a Layer that had one bound.
+		std::string binaryLayerRecord(std::string const& name, std::string const& sheet)
 		{
-			auto const bound = world.layerSectorImageSet(layer);
-			return bound ? *bound : std::string("<inherit>");
+			auto writer = core::BinarySerializer::toString();
+			writer->beginMap("");
+			writer->writeString("name", name);
+			if (!sheet.empty()) writer->writeString("sectorImageSet", sheet);
+			writer->endMap();
+			writer->serialize();
+			return writer->getSerializedString().substr(kBinaryEnvelopeBytes);
 		}
 
-		// Fills a three-Layer World with every binding slot exercised: the front
-		// Layer inherits, the middle wears one sheet, the back Layer wears another
-		// and carries a name of its own.  Every check that needs a bound World
-		// builds the same one, so a difference in what it reads back is a
-		// difference in the load and not in the sample.
-		void bindLayerSamples(core::World& world)
+		// Rewrites the `version` field of an already-written binary document.  The
+		// field is matched by its whole encoded form - name length, name, Uint32 -
+		// so the rewrite cannot land on a 75 sitting inside some other value, and
+		// both spellings are the same length, so nothing after it shifts.
+		std::string withBinaryVersion(std::string document, std::uint32_t to)
+		{
+			auto const field = [](std::uint32_t version)
+			{
+				auto writer = core::BinarySerializer::toString();
+				writer->beginMap("");
+				writer->writeUint32("version", version);
+				writer->endMap();
+				writer->serialize();
+				// Past the envelope, then past the Map wire byte and its field count.
+				return writer->getSerializedString()
+					.substr(kBinaryEnvelopeBytes).substr(1 + 8);
+			};
+			auto const from = field(core::WorldSchemaVersion);
+			auto const at = document.find(from);
+			require(at != std::string::npos,
+				"The written binary document carries no current version field to rewrite");
+			document.replace(at, from.size(), field(to));
+			return document;
+		}
+
+		// Puts a per-Layer Sector sheet into one Layer record of an already-written
+		// binary document and leaves every other byte alone.  The record is matched
+		// whole rather than by a substring of the Layer's name, so the splice says
+		// exactly what a pre-removal writer wrote for that Layer.
+		std::string withBinaryLayerSheet(std::string document, std::string const& layerName,
+			std::string const& sheet)
+		{
+			auto const plain = binaryLayerRecord(layerName, "");
+			auto const at = document.find(plain);
+			require(at != std::string::npos,
+				"The binary Layer record named " + layerName
+					+ " was not found to splice a sheet into");
+			document.replace(at, plain.size(), binaryLayerRecord(layerName, sheet));
+			return document;
+		}
+
+		// A three-Layer World with the names every Layer check reads back: the
+		// front Layer left at its default, the middle and back Layers named.  Every
+		// check that needs this Layer table builds it here, so a difference in what
+		// a check reads back is a difference in the load and not in the sample.
+		void addThreeNamedLayers(core::World& world)
 		{
 			world.addLayer();
 			world.addCorridor(0, 0, 8);
@@ -89,8 +149,6 @@ namespace persistence
 			world.addRoom("Back room", 2, 0, 0, 8, 1);
 			world.setLayerName(1, "Service");
 			world.setLayerName(2, "Shell");
-			world.setLayerSectorImageSet(1, std::string("SectorAtlasMiddle"));
-			world.setLayerSectorImageSet(2, std::string("SectorAtlasShell"));
 			world.finishBuild();
 		}
 	}
@@ -164,70 +222,105 @@ namespace persistence
 			"The added layer was not created at the expected depth");
 	}
 
-	// A Layer Image set is a document fact.  Bind two Layers to two sheets, leave
-	// the third inheriting, and both document formats hand back exactly that.
-	void layerImageSetsRoundTripThroughBothFormats(smoke::Context const&)
+	// The pre-removal shape (#1125): a schema 75 document whose Layer records each
+	// carry a `sectorImageSet` field.  This build writes no such field and asks
+	// for none, so the load drops it silently - no refusal, no migration, no
+	// diagnostic - and every Layer draws the World's own sector Image set.  The
+	// World comes back editable, and the save that follows carries no per-Layer
+	// sheet in either format, so a round-trip cannot revive what was dropped.
+	void aPreRemovalLayerSheetDocumentLoadsDrawingTheWorldsSheet(smoke::Context const&)
 	{
+		core::World sample("Pre-removal sample", 8, 3);
+		addThreeNamedLayers(sample);
+		sample.setSectorImageSetResourceName("StationAtlas");
+		require(writeWorld(sample, false).find("sectorImageSet: StationAtlas")
+				!= std::string::npos,
+			"The sample World does not select a sector Image set of its own");
+		auto const sampleYaml = YAML::Load(writeWorld(sample, false));
+		require(sampleYaml["version"].as<std::uint32_t>() == core::WorldSchemaVersion
+				&& sampleYaml["layers"].size() == 3,
+			"The sample is not the current three-Layer document this check rewrites");
+
+		// The sheets a pre-removal author had bound, each with the Layer it was
+		// bound to.  Both differ from the World's own sheet, so a leak - the
+		// dropped name reaching the World's selection, or surviving a re-save -
+		// shows up as a wrong name rather than hiding behind an identical one.
+		std::array<std::pair<std::string, std::string>, 2> const dropped{
+			std::pair<std::string, std::string>{ "Service", "SectorAtlasMiddle" },
+			std::pair<std::string, std::string>{ "Shell", "SectorAtlasShell" } };
+
 		for (bool binary : { false, true })
 		{
 			std::string const label = binary ? "binary" : "YAML";
-			core::World original("Layer image sets", 8, 3);
-			bindLayerSamples(original);
-			auto const document = writeWorld(original, binary);
-
-			if (!binary)
+			std::string preRemoval;
+			if (binary)
 			{
-				require(document.find("SectorAtlasMiddle") != std::string::npos
-					&& document.find("SectorAtlasShell") != std::string::npos,
-					"The Layer Image set bindings were not written into the YAML document");
-				// Inherit is the absence of the field, never a spelled-out value.
-				require(document.find("inherit") == std::string::npos,
-					"The inherit state was written as a value instead of as no field");
+				preRemoval = withBinaryVersion(writeWorld(sample, true),
+					kLastVersionThatWroteALayerSheet);
+				for (auto const& [layerName, sheet] : dropped)
+					preRemoval = withBinaryLayerSheet(std::move(preRemoval), layerName, sheet);
 			}
+			else
+			{
+				auto doc = YAML::Clone(sampleYaml);
+				doc["version"] = kLastVersionThatWroteALayerSheet;
+				for (auto const& [layerName, sheet] : dropped)
+					for (std::size_t i = 0; i < doc["layers"].size(); ++i)
+						if (doc["layers"][i]["name"].as<std::string>() == layerName)
+							doc["layers"][i]["sectorImageSet"] = sheet;
+				preRemoval = YAML::Dump(doc);
+			}
+			require(preRemoval.find(dropped[0].second) != std::string::npos
+				&& preRemoval.find(dropped[1].second) != std::string::npos,
+				"The " + label + " pre-removal document carries no per-Layer sheet to drop");
 
-			auto const loaded = loadWorld(document, binary, label);
+			auto const loaded = loadWorld(preRemoval, binary, "pre-removal " + label);
 			require(loaded->getLayerCount() == 3,
-				"The Layer count did not round-trip through " + label);
-			require(!loaded->layerSectorImageSet(0).has_value(),
-				"An unbound Layer came back bound to something through " + label);
-			require(bindingText(*loaded, 1) == "SectorAtlasMiddle",
-				"The middle Layer's binding did not round-trip through " + label);
-			require(bindingText(*loaded, 2) == "SectorAtlasShell",
-				"The back Layer's binding did not round-trip through " + label);
-			require(loaded->getLayerName(1) == "Service" && loaded->getLayerName(2) == "Shell",
-				"Layer names did not travel with their bindings through " + label);
+				"The Layer count did not survive the dropped sheet through " + label);
+			require(loaded->getLayerName(0) == "Layer 0"
+				&& loaded->getLayerName(1) == "Service"
+				&& loaded->getLayerName(2) == "Shell",
+				"A Layer lost its name along with its dropped sheet through " + label);
+			require(loaded->sectorImageSetResourceName() == "StationAtlas",
+				"A dropped per-Layer sheet displaced the World's own sector Image set, "
+				"which is what every Layer draws from, through " + label);
+			require(loaded->getNumSectors() == 3,
+				"The dropped sheet changed what the World holds, not only what it draws");
+
+			// Still a working document: the author pauses, renames a Layer and puts
+			// down another Room, then saves again.  A read-only fossil stops here.
+			loaded->pauseSimulation();
+			loaded->setLayerName(1, "Service Deck");
+			auto const reopened = loaded->addRoom("Reopened", 2, 1, 0, 8, 1);
+			loaded->finishBuild();
+			require(loaded->getSector(reopened)->getName() == "Reopened",
+				"An edit was refused on a World loaded from a pre-removal document");
+
+			auto const resaved = writeWorld(*loaded, binary);
+			require(resaved.find("Service Deck") != std::string::npos,
+				"The edit never reached the re-saved " + label + " document");
+			require(resaved.find(dropped[0].second) == std::string::npos
+				&& resaved.find(dropped[1].second) == std::string::npos,
+				"A dropped per-Layer sheet came back in the re-saved " + label
+					+ " document");
+
+			auto const again = loadWorld(resaved, binary, "re-saved " + label);
+			require(again->getLayerName(1) == "Service Deck"
+				&& again->getNumSectors() == 4
+				&& again->sectorImageSetResourceName() == "StationAtlas",
+				"The re-saved " + label + " World did not read back as the World that was edited");
 		}
-	}
-
-	// A record that carries no `sectorImageSet` field is a Layer that inherits.
-	// Stripping the field from a written binding has to read back as inherit and
-	// not as the sheet it was written with, and not as an empty name either.
-	void aLayerWithNoSectorImageSetFieldOnTheWireInherits(smoke::Context const&)
-	{
-		core::World original("Absent binding", 8, 3);
-		bindLayerSamples(original);
-		auto document = YAML::Load(writeWorld(original, false));
-		require(document["layers"][1]["sectorImageSet"].as<std::string>() == "SectorAtlasMiddle",
-			"The sample document does not carry the binding this check strips");
-		document["layers"][1].remove("sectorImageSet");
-
-		auto const loaded = loadWorld(YAML::Dump(document), false, "absent-field");
-		require(!loaded->layerSectorImageSet(1).has_value(),
-			"A Layer whose sectorImageSet field was absent read as anything but inherit");
-		require(loaded->getLayerName(1) == "Service",
-			"Stripping one Layer's binding disturbed its name");
-		require(loaded->layerSectorImageSet(2) == std::optional<std::string>("SectorAtlasShell"),
-			"Stripping one Layer's binding disturbed the Layer behind it");
 	}
 
 	// A document written before the Layer table existed carries the Layer names in
 	// the legacy `layerNames` array and says nothing about any Layer's artwork.
-	// It loads with every Layer inheriting, which is what lets a pre-change World
-	// draw exactly what it drew before.
-	void aLegacyLayerNameOnlyDocumentLoadsEveryLayerInheriting(smoke::Context const&)
+	// The legacy reader still names every Layer from that array, and the World it
+	// produces is an ordinary one: the save that follows writes those names as
+	// the Layer table and nothing per Layer besides (#1125).
+	void aLegacyLayerNameOnlyDocumentStillLoadsItsLayerNames(smoke::Context const&)
 	{
 		core::World original("Legacy layer names", 8, 3);
-		bindLayerSamples(original);
+		addThreeNamedLayers(original);
 		auto document = YAML::Load(writeWorld(original, false));
 		// Rewritten into the shape a pre-71 writer produced, so every other field
 		// the reader requires is a real one: the count in `layers`, the names in
@@ -246,9 +339,17 @@ namespace persistence
 		require(loaded->getLayerCount() == 3, "The legacy Layer count was not read");
 		require(loaded->getLayerName(0) == "Front" && loaded->getLayerName(1) == "Service"
 			&& loaded->getLayerName(2) == "Shell", "The legacy Layer names were not read");
-		for (uint32_t layer = 0; layer < 3; ++layer)
-			require(!loaded->layerSectorImageSet(layer).has_value(),
-				"A Layer named by the legacy array did not read as inheriting");
+
+		// The legacy names land in the same per-Layer record the Layer table
+		// fills, so the next save writes them as the table - and as nothing else.
+		auto const resaved = YAML::Load(writeWorld(*loaded, false));
+		require(resaved["layers"].IsSequence() && resaved["layers"].size() == 3
+			&& resaved["layers"][0]["name"].as<std::string>() == "Front"
+			&& resaved["layers"][2]["name"].as<std::string>() == "Shell",
+			"The names read from the legacy array were not saved back as the Layer table");
+		for (auto const& layer : resaved["layers"])
+			require(!layer["sectorImageSet"].IsDefined(),
+				"A Layer record read from the legacy array saved a per-Layer sheet");
 	}
 
 	// The table and the declared Layer count are two statements about the same
@@ -257,7 +358,7 @@ namespace persistence
 	void aLayerTableThatDisagreesWithTheLayerCountIsRefused(smoke::Context const&)
 	{
 		core::World original("Count mismatch", 8, 3);
-		bindLayerSamples(original);
+		addThreeNamedLayers(original);
 		auto const document = YAML::Load(writeWorld(original, false));
 		require(document["layers"].size() == 3 && document["layerCount"].as<uint32_t>() == 3,
 			"The sample document is not the three-Layer table this check bends");
@@ -274,70 +375,9 @@ namespace persistence
 			try { (void)target.deserialize(*reader, work); }
 			catch (core::SerializationException const&) { refused = true; }
 			require(refused, "A layers array that disagreed with layerCount was accepted");
-			require(target.getLayerCount() == 2 && target.getLayerName(0) == "Layer 0"
-				&& !target.layerSectorImageSet(0).has_value(),
+			require(target.getLayerCount() == 2 && target.getLayerName(0) == "Layer 0",
 				"A refused Layer table still changed the World being loaded into");
 		}
-	}
-
-	// Adding a Layer gives it inherit; deleting one takes its name and its binding
-	// away together, so nothing shifts onto the Layers behind.
-	void addingAndDeletingALayerKeepsEachBindingWithItsLayer(smoke::Context const&)
-	{
-		core::World world("Binding compaction", 8, 3);
-		bindLayerSamples(world);
-		require(!world.layerSectorImageSet(0).has_value(),
-			"The front Layer of the sample is not inheriting");
-
-		// A Layer added to the back starts unbound rather than copying the sheet of
-		// the Layer it was added behind.
-		auto const added = world.addLayer();
-		require(added == 3 && world.getLayerCount() == 4,
-			"addLayer() did not append a Layer");
-		require(!world.layerSectorImageSet(3).has_value(),
-			"A newly added Layer did not start inheriting");
-		world.setLayerSectorImageSet(3, std::string("SectorAtlasShell"));
-
-		world.pauseSimulation();
-		auto const plan = world.planDeleteLayer(1);
-		require(plan.valid, ("Deleting the middle Layer was refused: " + plan.diagnostic).c_str());
-		require(world.applyDeleteLayer(plan), "The Layer deletion was not applied");
-
-		require(world.getLayerCount() == 3, "The Layers were not compacted");
-		require(!world.layerSectorImageSet(0).has_value(),
-			"Deleting another Layer changed the front Layer's inherit state");
-		require(world.getLayerName(1) == "Shell" && bindingText(world, 1) == "SectorAtlasShell",
-			"A Layer's name and binding did not compact forward together");
-		require(world.getLayerName(2) == "Layer 3" && bindingText(world, 2) == "SectorAtlasShell",
-			"The added Layer did not keep its own binding through the compaction");
-		require(std::string(bindingText(world, 0)) != "SectorAtlasMiddle",
-			"The deleted Layer's binding shifted onto the Layer behind");
-	}
-
-	// An empty name is a binding to a name that resolves to nothing.  It is not
-	// the inherit state, and clearing a binding back to inherit is a separate act
-	// from naming it away.
-	void anEmptyLayerImageSetNameIsNotTheInheritState(smoke::Context const&)
-	{
-		core::World world("Empty binding", 4, 2);
-		world.addCorridor(0, 0, 4);
-		world.finishBuild();
-		world.setLayerSectorImageSet(0, std::string(""));
-		require(world.layerSectorImageSet(0).has_value()
-			&& world.layerSectorImageSet(0)->empty(),
-			"An empty Layer Image set name did not read as a bound empty name");
-
-		auto const loaded = loadWorld(writeWorld(world, false), false, "empty binding");
-		require(loaded->layerSectorImageSet(0).has_value()
-			&& loaded->layerSectorImageSet(0)->empty(),
-			"An empty Layer Image set name read back as inherit");
-
-		world.setLayerSectorImageSet(0, std::nullopt);
-		require(!world.layerSectorImageSet(0).has_value(),
-			"Clearing a binding to nullopt did not return the Layer to inherit");
-		auto const cleared = loadWorld(writeWorld(world, false), false, "cleared binding");
-		require(!cleared->layerSectorImageSet(0).has_value(),
-			"A cleared binding did not round-trip as inherit");
 	}
 
 	void layerCountIsCappedAtCoreMaxLayers(smoke::Context const&)

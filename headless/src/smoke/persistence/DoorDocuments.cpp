@@ -1167,8 +1167,10 @@ namespace persistence
 		requireAllStyles(collectOwnedDoorStyles(*legacy, false), core::Door::OpenStyle::OpenUp, 4,
 			"A legacy Shuttle-owned Door");
 
-		// The current reader still refuses anything above its own ceiling.
-		auto const futureYaml = std::string("version: 76")
+		// The current reader still refuses anything above its own ceiling.  The
+		// future version is spelled from the shared constant rather than as a
+		// literal, so the next bump cannot leave this check testing the present.
+		auto const futureYaml = "version: " + std::to_string(smoke::nextWorldSchemaVersion)
 			+ defaultsYaml.substr(defaultsYaml.find("\n"));
 		bool refusedFuture{ false };
 		try

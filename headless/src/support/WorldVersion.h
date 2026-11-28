@@ -8,9 +8,9 @@
 // One place for the checks to name the World schema version.
 //
 // The current version lives in `core::WorldSchemaVersion`. Checks read it through
-// the helpers below rather than spelling out "version: 75", so bumping the schema
-// moves one number in core instead of twenty files, and a missed site cannot leave
-// a check quietly asserting a version the writer no longer emits.
+// the helpers below rather than spelling out a literal version line, so bumping
+// the schema moves one number in core instead of twenty files, and a missed site
+// cannot leave a check quietly asserting a version the writer no longer emits.
 //
 // Per-feature minimums stay explicit literals in the reader. Those pin a
 // historical floor ("this field requires version N or later") and must not move

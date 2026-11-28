@@ -127,8 +127,7 @@ namespace core
 		, mCellsWide(cellsWide)
 		, mLevelsHigh(levelsHigh)
 		, mLayers(2)
-		, mLayerInfos{ LayerInfo{ defaultLayerName(0), std::nullopt },
-			LayerInfo{ defaultLayerName(1), std::nullopt } }
+		, mLayerInfos{ LayerInfo{ defaultLayerName(0) }, LayerInfo{ defaultLayerName(1) } }
 		, mSimulationCoordinator(*this)
 		, mPlacementValidator(std::make_unique<PlacementValidator>(*this))
 	, mAgentGroupRegistry(std::make_unique<AgentGroupRegistry>(*this))
@@ -1543,21 +1542,6 @@ namespace core
 		modify();
 	}
 
-	optional<string> const& World::layerSectorImageSet(uint32_t layerIndex) const
-	{
-		validateLayer("World::layerSectorImageSet", layerIndex);
-		return mLayerInfos[layerIndex].sectorImageSet;
-	}
-
-	void World::setLayerSectorImageSet(uint32_t layerIndex, optional<string> sectorImageSet)
-	{
-		validateLayer("World::setLayerSectorImageSet", layerIndex);
-		if (sectorImageSet == mLayerInfos[layerIndex].sectorImageSet) return;
-		invalidateSimulationSnapshot();
-		mLayerInfos[layerIndex].sectorImageSet = std::move(sectorImageSet);
-		modify();
-	}
-
 	string World::defaultLayerName(uint32_t layer)
 	{
 		return format("Layer {}", layer);
@@ -1584,9 +1568,7 @@ namespace core
 		}
 
 		mLayers.push_back(make_shared<Layer>(this, mCellsWide, mLevelsHigh, layerIndex));
-		// A new Layer starts unbound: it inherits the World's sector Image set
-		// rather than copying the binding of the Layer it was added behind.
-		mLayerInfos.push_back(LayerInfo{ defaultLayerName(layerIndex), std::nullopt });
+		mLayerInfos.push_back(LayerInfo{ defaultLayerName(layerIndex) });
 		modify();
 
 		return layerIndex;
