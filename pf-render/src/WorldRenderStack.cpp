@@ -506,13 +506,13 @@ namespace
 		//
 		// The Sector sheets are walked out of the keyed registry rather than
 		// out of this stack's own maps (#1093). The registry is what says
-		// which Sector sheets are installed - the World's own, every Layer's,
-		// and any sheet a recorded Sector batch bound itself to - while
+		// which Sector sheets are installed - the World's own sheet and any
+		// sheet a recorded Sector batch bound itself to - while
 		// `mSectorSheets` records only what this stack took up and `mAtlases`
 		// only the one sheet the Sector slot carries. A reload that stopped
 		// at either of those left the rest serving the pixels they were first
-		// read with, which is exactly what the per-Layer bindings (#1091)
-		// made visible and this has to keep up with.
+		// read with, which is what the alongside install (#1091) made visible
+		// and this has to keep up with.
 		//
 		// This is a refresh, not a teardown, and the shared `Image` is why it
 		// has to be. The Objects, Agent and Furniture slots all reference
