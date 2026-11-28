@@ -154,7 +154,6 @@ set(editor_names
     behaviours/usedDeletionListsCancelsAndCoordinates
     behaviours/failedParticipantLeavesEverythingUnchanged
     behaviours/reconcilesAndMigratesAcrossLoadedWorlds
-    behaviours/persistenceHistoryMigrationAndReplacementAreAtomic
     behaviours/realPanelsRenderPausedRunningAndDiagnosticStates
     permissions/locationSelectionRoom
     permissions/locationSelectionCorridor
@@ -162,9 +161,6 @@ set(editor_names
     permissions/locationLifecycleCorridor
     permissions/locationPlacementRoom
     permissions/locationPlacementCorridor
-    permissions/destinationAuthoringLift
-    permissions/destinationAuthoringPlatform
-    permissions/destinationAuthoringShuttle
     permissions/runtimePropertiesPanelChangesCurrentAuthorizationOnly
     permissions/panelCommitParticipatesInHistory
     permissions/historyAndClipboard
@@ -186,7 +182,6 @@ set(editor_names
     transportStopNames/editorHistory
     furniture/bundledLuaWorkflow
     furniture/luaWorkflow
-    furniture/demoActions
     locationPlan/workflow
     locationPlan/placement
     locationPlan/movement
@@ -205,7 +200,6 @@ set(editor_names
     markerActions/registryDirectory
     securityScanners/editorCommandsAndHistory
     securityScanners/structuralHistory
-    securityScanners/selectionWorkflow
     dumbwaiters/selectionAndHistory
     dumbwaiters/wholeUnitMoveAndClipboard
     dumbwaiters/landingPermissionHistoryAndAgentSelection
@@ -236,7 +230,6 @@ set(editor_names
     lifts/brokenControlsAndHistory
     platformLifts/brokenControlsAndHistory
     shuttles/brokenControlsAndHistory
-    buttonPlacement/demonstration
     doorpanel/checkBulkheadBrokenControlsAndHistory
     doorpanel/checkBrokenControlsAndHistory
     doorpanel/checkOrdinaryDoor

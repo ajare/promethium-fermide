@@ -775,8 +775,6 @@ void render_smoke::registerTransportDoorLeaves(std::vector<smoke::Check>& checks
 		isolated<shuttleLandingResolvesToTheShuttleFamily> });
 	checks.push_back({ "transportDoorLeaves/ordinaryDoorsKeepTheOrdinaryFamily",
 		isolated<ordinaryDoorsStillResolveToTheOrdinaryFamily> });
-	checks.push_back({ "transportDoorLeaves/everyShippedTransportRendersItsOwnLeaf",
-		isolated<everyShippedLiftAndShuttleRendersItsOwnLeaf> });
 	checks.push_back({ "transportDoorLeaves/pullingTheAtlasOutTripsTheDetector",
 		isolated<pullingTheObjectsAtlasOutTripsTheMissingArtDetector> });
 }

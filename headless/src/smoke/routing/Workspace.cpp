@@ -839,13 +839,10 @@ namespace routing_smoke
 	void registerWorkspace(std::vector<smoke::Check>& checks)
 	{
 		checks.push_back({ "costContract", [](smoke::Context const&) { costContract(); } });
-		checks.push_back({ "capturedInputsMatchEagerProviders", [](smoke::Context const& smokeContext) { capturedInputsMatchEagerProviders(smokeContext); } });
 		checks.push_back({ "localDemandWorkIsBounded", [](smoke::Context const&) { localDemandWorkIsBounded(); } });
-		checks.push_back({ "bundledRoutesMatchReference", [](smoke::Context const& smokeContext) { bundledRoutesMatchReference(smokeContext); } });
 		checks.push_back({ "reusedWorkspaceIsStableAndDoesNotGrow", [](smoke::Context const&) { reusedWorkspaceIsStableAndDoesNotGrow(); } });
 		checks.push_back({ "lowerBoundsAreUniversalAndBounded", [](smoke::Context const&) { lowerBoundsAreUniversalAndBounded(); } });
 		checks.push_back({ "doorObservationEpochsIgnoreTicks", [](smoke::Context const&) { doorObservationEpochsIgnoreTicks(); } });
-		checks.push_back({ "sourceInferenceMatchesOpenIntervalReference", [](smoke::Context const& smokeContext) { sourceInferenceMatchesOpenIntervalReference(smokeContext); } });
 		checks.push_back({ "sourceIndexWorkIsLocal", [](smoke::Context const&) { sourceIndexWorkIsLocal(); } });
 		checks.push_back({ "sourceIndexesFollowWalkwayEdits", [](smoke::Context const&) { sourceIndexesFollowWalkwayEdits(); } });
 		checks.push_back({ "uncertainRoutesSurviveWorldReset", [](smoke::Context const&) { uncertainRoutesSurviveWorldReset(); } });

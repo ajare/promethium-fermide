@@ -26,13 +26,10 @@ endfunction()
 
 set(core_names
     observation
-    furniture/retainedDepth
     furniture/topologyEdits
     clearPausedPathDoesNotResume
     pauseTraversingEdgePreservesPosition
     pauseMovingToVertexPreservesPosition
-    pauseOnStaircasePreservesPosition
-    pauseOnStairwellPreservesPosition
     nonFiniteDoorHoldOpenIsRefused
     nonFiniteBulkheadHoldOpenIsRefused
     nonFiniteLiftTimingIsRefused
@@ -188,7 +185,6 @@ set(core_names
     furniture/explicitIdle
     furniture/actions
     furniture/bedLyingLifecycle
-    furniture/authoredChairArrival
     furniture/seatedEdits
     furniture/occupancyLifecycle
     markerActions/poseOwnershipAndEditSafety
@@ -233,7 +229,6 @@ set(core_names
     roomHeights/crawlAndStand
     roomHeights/placementDucks
     roomHeights/doorExitStands
-    roomHeights/loadedWorld
     runScaledWorld
 )
 

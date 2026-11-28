@@ -12,7 +12,8 @@ import urllib.error
 import urllib.request
 
 lightweight = sys.argv[-1:] == ['--cli']
-benchmark, generator, service, lift, pause, lift_fixture = sys.argv[1:-1] if lightweight else sys.argv[1:]
+benchmark, generator, service, lift, pause, lift_fixture, tag_registry = \
+    sys.argv[1:-1] if lightweight else sys.argv[1:]
 
 
 def run(exe, args, code=0, diagnostic=None, timeout=60):
@@ -105,15 +106,11 @@ with tempfile.TemporaryDirectory(prefix="pf tools with spaces ") as temporary:
     # spaces on every file-backed tool, including the adjacent registry reference.
     fixture = root / "Lift fixture with spaces.world.yaml"
     shutil.copyfile(lift_fixture, fixture)
-    # The checked-in fixture names the bundled TestAgentTags Resource. This
-    # standalone tool has no application manifest, so point its reference at the
-    # adjacent registry basename the tool can resolve beside the World.
-    fixture.write_bytes(fixture.read_bytes().replace(
-        b"resource: TestAgentTags", b"resource: test.tags.yaml"))
     fixture_bytes = fixture.read_bytes()
-    # The checked-in Lift fixture refers to this adjacent registry by basename.
-    registry = root / "test.tags.yaml"
-    shutil.copyfile(pathlib.Path(lift_fixture).parent / registry.name, registry)
+    # The fixture names its adjacent registry by basename; stage that registry
+    # beside it so the standalone tool can resolve it without a manifest.
+    registry = root / pathlib.Path(tag_registry).name
+    shutil.copyfile(tag_registry, registry)
     registry_bytes = registry.read_bytes()
     missing = root / "missing World.world.yaml"
     run(benchmark, [missing], 1, "pf-restoration-benchmark:")

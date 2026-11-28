@@ -304,8 +304,6 @@ namespace
 
 void permission_smoke::registerLocations(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({ "locationAuthoringRoom", [](smoke::Context const&) { authoring(false); } });
-	checks.push_back({ "locationAuthoringCorridor", [](smoke::Context const&) { authoring(true); } });
 	checks.push_back({ "locationRoutingRoom", [](smoke::Context const&) { routing(false, false); } });
 	checks.push_back({ "locationRoutingCorridor", [](smoke::Context const&) { routing(true, false); } });
 	checks.push_back({ "locationAlternativeRoom", [](smoke::Context const&) { routing(false, true); } });

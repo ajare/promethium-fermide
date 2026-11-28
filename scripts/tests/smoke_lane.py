@@ -10,7 +10,7 @@ import tempfile
 # Simulation, Permissions, World and Render are in-memory: their shared
 # Context artifact paths are additionally exercised through the harness probe.
 REPRESENTATIVES = {
-    'simulation': ['pauseOnStaircasePreservesPosition'],
+    'simulation': ['airlocks/pauseResetAndPersistence'],
     'permissions': ['authorizationAndPersistence'],
     'routing': ['savedIntentWaitsForRegistryResolution'],
     'transports': ['luaRandomnessIsIndependent'],

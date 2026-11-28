@@ -90,7 +90,8 @@ void checkBorrowing(wp::application::resourcesystem::ResourceManager& manager,
 
     // Reject an uncreated World resource without discarding the valid binding:
     // a resource that has not run its create() has no runtime to drive.
-    auto uncreated = std::static_pointer_cast<WorldResource>(manager.getResource("Citadel"));
+    auto uncreated = std::static_pointer_cast<WorldResource>(
+        manager.getResource("UncreatedWorldFixture"));
     require(!uncreated->runtime(), "An uncreated World resource must hold no runtime");
     bool rejected = false;
     try { map.setWorldResource(uncreated); } catch (std::invalid_argument const&) { rejected = true; }
@@ -131,7 +132,7 @@ public:
                        std::string const& definition, bool& fail)
       : DirectoryResourceLocation(logger, path, definition), mFail(fail) {}
   uint8_t* readData(std::string const& source, uint32_t* size) override {
-    if (mFail && source == "test-worlds/room-height-test-1.world.yaml") {
+    if (mFail && source == "../tests/world-fixtures/app-default-map.world.yaml") {
       *size = 1;
       return new uint8_t[1]{'['}; // Invalid YAML for the WorldResource loader.
     }
@@ -188,8 +189,8 @@ void checkManifest(std::string const& directory) {
     auto resource = manager.getResource("World", "World");
     auto map = std::dynamic_pointer_cast<Map>(resource);
     require(source->getType() == "World" &&
-                source->getSource() == "test-worlds/room-height-test-1.world.yaml",
-            "Manifest must reference the room-height WorldFile");
+                source->getSource() == "../tests/world-fixtures/app-default-map.world.yaml",
+            "Manifest must reference the segregated test World fixture");
     require(map && !map->getRuntime() && map->getDependentResource("World") == source,
             "Manifest must declare an unloaded Application Map with a World dependency");
     manager.createResource(map);

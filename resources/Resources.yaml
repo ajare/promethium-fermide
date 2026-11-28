@@ -312,13 +312,6 @@ Resources:
         DependentResource:
           id: "Artwork"
           ref: "FurnitureAtlas"
-    - type: "World"
-      name: "FurnitureDemo"
-      location: "test-worlds/furniture.world.yaml"
-      DependentResources:
-        DependentResource:
-          id: "Furniture"
-          ref: "FurnitureCatalogue"
     - type: "FurnitureCatalogue"
       name: "FurnitureIntegrationCatalogue"
       location: "test-worlds/furniture-integration.furniture.lua"
@@ -326,13 +319,6 @@ Resources:
         DependentResource:
           id: "Artwork"
           ref: "FurnitureAtlas"
-    - type: "World"
-      name: "FurnitureIntegrationDemo"
-      location: "test-worlds/furniture-integration.world.yaml"
-      DependentResources:
-        DependentResource:
-          id: "Furniture"
-          ref: "FurnitureIntegrationCatalogue"
     - type: "FurnitureCatalogue"
       name: "ChairCatalogue"
       location: "test-worlds/chair.furniture.lua"
@@ -369,29 +355,6 @@ Resources:
         DependentResource:
           id: "MarkerPatrol"
           ref: "MarkerPatrol"
-    - type: "World"
-      name: "ChairDemo"
-      location: "test-worlds/chair.world.yaml"
-      DependentResources:
-        DependentResource:
-          id: "Furniture"
-          ref: "ChairCatalogue"
-    - type: "World"
-      name: "DeskDemo"
-      location: "test-worlds/desk.world.yaml"
-      DependentResources:
-        DependentResource:
-          id: "Furniture"
-          ref: "DeskCatalogue"
-    - type: "World"
-      name: "DoorTest"
-      location: "test-worlds/door-test-1.world.yaml"
-      DependentResources:
-        DependentResource:
-          - id: "AgentTags"
-            ref: "TestAgentTags"
-          - id: "AgentBehaviours"
-            ref: "DoorTestBehaviours"
     - type: "AgentType"
       name: "remote-operator.agent.lua"
       location: "test-worlds/remote-operator.agent.lua"
@@ -408,32 +371,17 @@ Resources:
         DependentResource:
           id: "Journey"
           ref: "RemoteActivationJourney"
+    # Segregated test fixture: declared but never created, so tests can assert
+    # against a World resource that has not run its create() step.
     - type: "World"
-      name: "RemoteActivationDemo"
-      location: "test-worlds/remote-activation.world.yaml"
-      DependentResources:
-        DependentResource:
-          - id: "RemoteType"
-            ref: "remote-operator.agent.lua"
-          - id: "AgentTags"
-            ref: "RemoteActivationTags"
-          - id: "AgentBehaviours"
-            ref: "RemoteActivationBehaviours"
-    - type: "World"
-      name: "MixedButtonsDemo"
-      location: "test-worlds/mixed-buttons.world.yaml"
-    - type: "World"
-      name: "Citadel"
-      location: "Citadel.world.yaml"
-    - type: "World"
-      name: "Office"
-      location: "Office.world.yaml"
+      name: "UncreatedWorldFixture"
+      location: "../tests/world-fixtures/lift-tool-fixture.world.yaml"
   Namespace:
     name: World
     Resource:
       - type: World
         name: WorldFile
-        location: test-worlds/room-height-test-1.world.yaml
+        location: ../tests/world-fixtures/app-default-map.world.yaml
       - type: Map
         name: World
         DependentResources:

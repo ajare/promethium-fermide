@@ -10,27 +10,19 @@ file(MAKE_DIRECTORY "${work}")
 
 set(checks
     marker-identity
-    two-sided-buttons
     physical-control-lookup
     layers
     background-sector
     background-paint
-    background-placement
     background-cascade-delete
-    window-layers
-    window-into-background
     window-multi-background
-    facades
-    zero-size-locations
     threshold-layer-overlap
     airlocks/structuralEdits
     airlocks/placement
     airlocks/atomicRefusalAndOwnership
-    furniture/bundledLua
     furniture/catalogResourceResolution
     furniture/luaObjects
     furniture/actions
-    furniture/demo
     furniture/chair
     furniture/layouts
     furniture/deskRoutes

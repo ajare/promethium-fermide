@@ -1,4 +1,8 @@
-version: 65
+version: 76
+sectorImageSet: SectorAtlas
+objectImageSet: ObjectAtlas
+agentImageSet: AgentAtlas
+furnitureImageSet: FurnitureAtlas
 nextDumbwaiterId: 2
 dumbwaiterPhysicalButtons: true
 nextFurnitureId: 1
@@ -6,7 +10,7 @@ name: Untitled
 randomSeed: 0
 cellsWide: 16
 levelsHigh: 6
-layers: 2
+layerCount: 2
 levelNames:
   - Level 0
   - Level 1
@@ -14,9 +18,9 @@ levelNames:
   - Level 3
   - Level 4
   - Level 5
-layerNames:
-  - Layer 0
-  - Layer 1
+layers:
+  - name: Layer 0
+  - name: Layer 1
 construction:
   - type: room
     name: Room 1

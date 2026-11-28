@@ -351,5 +351,4 @@ void editor_smoke::registerSecurityScanners(std::vector<smoke::Check>& checks)
 {
 	checks.push_back({ "securityScanners/editorCommandsAndHistory", commands });
 	checks.push_back({ "securityScanners/structuralHistory", structuralHistory });
-	checks.push_back({ "securityScanners/selectionWorkflow", selectionWorkflow });
 }

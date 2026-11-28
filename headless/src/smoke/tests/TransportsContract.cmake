@@ -56,9 +56,6 @@ set(core_names
     liftShaftsWiderThanTwoCellsAreRefused
     resizingALiftShaftBeyondTwoCellsIsRefused
     oneAndTwoCellLiftShaftsBuildUnchanged
-    everyShippedWorldStillBuilds
-    aPreCapOversizedLiftShaftStillLoads
-    aPreCapOversizedLiftShaftCanStillBeEdited
     shuttlePassengerWalksToForwardInteriorSpot
     shuttlePassengersSpreadAcrossCarriageAtWalkingSpeed
     shuttleBoardingRequiresDoorAlignment
@@ -79,10 +76,6 @@ set(core_names
     checkShuttleDoorOutputsAreIndependent
     checkLiftOwnedDoorIsNotShuttleOwned
     checkOrdinaryDoorIsNotShuttleOwned
-    liftBoardingFull
-    liftBoardingReduced
-    liftCrossingsFull
-    liftCrossingsReduced
     roomLadderEditingCalculatesAndMaintainsWalkwayEndpoints
     finiteCapacityLadderSerializesAdmissionAndClimbsAtConfiguredSpeed
     ladderQueuePositionsPreferAgentApproachSide

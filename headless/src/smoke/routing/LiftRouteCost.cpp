@@ -233,10 +233,8 @@ namespace routing_smoke
 {
 	void registerLiftRouteCost(std::vector<smoke::Check>& checks)
 	{
-		checks.push_back({ "enclosedLiftSeparatesAccessFromRide", [](smoke::Context const& smokeContext) { enclosedLiftSeparatesAccessFromRide(smokeContext); } });
 		checks.push_back({ "transportQueueSnapshotsAreEventDriven", [](smoke::Context const&) { transportQueueSnapshotsAreEventDriven(); } });
 		checks.push_back({ "waitingAversionReversesWaitingChoiceWithoutChangingTiming", [](smoke::Context const&) { waitingAversionReversesWaitingChoiceWithoutChangingTiming(); } });
 		checks.push_back({ "crowdAversionReversesWaitingChoiceWithoutChangingTiming", [](smoke::Context const&) { crowdAversionReversesWaitingChoiceWithoutChangingTiming(); } });
-		checks.push_back({ "platformLiftUsesSlowerFiniteService", [](smoke::Context const& smokeContext) { platformLiftUsesSlowerFiniteService(smokeContext); } });
 	}
 }

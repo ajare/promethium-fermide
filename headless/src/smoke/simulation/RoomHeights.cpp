@@ -181,5 +181,4 @@ void registerRoomHeights(std::vector<smoke::Check>& checks)
 	checks.push_back({ "roomHeights/crawlAndStand", lowRoomCrawlsAndStands });
 	checks.push_back({ "roomHeights/placementDucks", lowRoomPlacementDucks });
 	checks.push_back({ "roomHeights/doorExitStands", lowRoomDoorExitStands });
-	checks.push_back({ "roomHeights/loadedWorld", loadedRoomHeights });
 }

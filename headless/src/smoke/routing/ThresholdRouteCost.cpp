@@ -241,7 +241,6 @@ namespace routing_smoke
 {
 	void registerThresholdRouteCost(std::vector<smoke::Check>& checks)
 	{
-		checks.push_back({ "actualPositionChoosesManualAlternative", [](smoke::Context const& smokeContext) { actualPositionChoosesManualAlternative(smokeContext); } });
 		checks.push_back({ "walkingAndBulkhead", [](smoke::Context const&) { walkingAndBulkhead(); } });
 		checks.push_back({ "observedQueue", [](smoke::Context const&) { observedQueue(); } });
 		checks.push_back({ "thresholdChoices", [](smoke::Context const&) { thresholdChoices(); } });

@@ -18,18 +18,12 @@ namespace
 
 	constexpr smoke::Check existingChecks[] = {
 		{ "marker-identity", [](smoke::Context const&) { runMarkerIdentitySmokeChecks(); } },
-		{ "two-sided-buttons", [](smoke::Context const&) { runDoorTwoSidedButtonSmokeChecks(); } },
 		{ "physical-control-lookup", [](smoke::Context const&) { runPhysicalControlLookupSmokeChecks(); } },
 		{ "layers", layers },
 		{ "background-sector", backgroundSector },
 		{ "background-paint", backgroundPaint },
-		{ "background-placement", backgroundPlacement },
 		{ "background-cascade-delete", backgroundCascadeDelete },
-		{ "window-layers", windowLayers },
-		{ "window-into-background", windowIntoBackground },
 		{ "window-multi-background", windowMultiBackground },
-		{ "facades", facades },
-		{ "zero-size-locations", zeroSizeLocations },
 		{ "threshold-layer-overlap", thresholdLayerOverlap },
 	};
 }

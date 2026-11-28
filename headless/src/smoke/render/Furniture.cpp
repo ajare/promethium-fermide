@@ -1155,7 +1155,6 @@ void render_smoke::registerFurniture(std::vector<smoke::Check>& checks)
 {
 	checks.push_back({ "furniture/luaCommands", isolated<luaCommands> });
 	checks.push_back({ "furniture/chairCommands", isolated<chairCommands> });
-	checks.push_back({ "furniture/demoCommands", isolated<demoCommands> });
 	checks.push_back({ "locationPlan/grid", isolated<locationPlanGrid> });
 	checks.push_back({ "locationPlan/graph", isolated<locationPlanGraph> });
 }

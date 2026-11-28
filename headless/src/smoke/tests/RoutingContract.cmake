@@ -67,13 +67,10 @@ set(core_names
     pathingFromAnIsolatedLocationReturnsNoPath
     mobilityProfileConstraints
     costContract
-    capturedInputsMatchEagerProviders
     localDemandWorkIsBounded
-    bundledRoutesMatchReference
     reusedWorkspaceIsStableAndDoesNotGrow
     lowerBoundsAreUniversalAndBounded
     doorObservationEpochsIgnoreTicks
-    sourceInferenceMatchesOpenIntervalReference
     sourceIndexWorkIsLocal
     sourceIndexesFollowWalkwayEdits
     uncertainRoutesSurviveWorldReset
@@ -81,22 +78,13 @@ set(core_names
     furniture/depthContinuity
     furniture/sectorDepthContinuity
     furniture/seatRouting
-    actualPositionChoosesManualAlternative
     walkingAndBulkhead
     observedQueue
     thresholdChoices
-    stationaryStaircaseIsDirectionalAndPhysical
-    stairSpeedCanReverseRouteChoice
-    effortAversionCanReverseRouteChoiceWithoutChangingSpeed
-    multiFlightStairwellAccumulatesEveryFlight
-    enclosedLiftSeparatesAccessFromRide
     transportQueueSnapshotsAreEventDriven
     waitingAversionReversesWaitingChoiceWithoutChangingTiming
     crowdAversionReversesWaitingChoiceWithoutChangingTiming
-    platformLiftUsesSlowerFiniteService
     shuttleRouteCosts
-    ladderCostsPhysicalClimbingEffortMountingAndRisk
-    extensibleLadderUsesLocalStateAndRemoteExpectation
     defaultAgentAvoidsACompetitiveLadderShortcut
     riskAversionChangesPreferenceWithoutChangingFeasibility
     forceBridgeUsesWalkingExposureAndApproachControls

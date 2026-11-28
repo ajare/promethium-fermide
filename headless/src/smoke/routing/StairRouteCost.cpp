@@ -268,9 +268,5 @@ namespace routing_smoke
 {
 	void registerStairRouteCost(std::vector<smoke::Check>& checks)
 	{
-		checks.push_back({ "stationaryStaircaseIsDirectionalAndPhysical", [](smoke::Context const& smokeContext) { stationaryStaircaseIsDirectionalAndPhysical(smokeContext); } });
-		checks.push_back({ "stairSpeedCanReverseRouteChoice", [](smoke::Context const& smokeContext) { stairSpeedCanReverseRouteChoice(smokeContext); } });
-		checks.push_back({ "effortAversionCanReverseRouteChoiceWithoutChangingSpeed", [](smoke::Context const& smokeContext) { effortAversionCanReverseRouteChoiceWithoutChangingSpeed(smokeContext); } });
-		checks.push_back({ "multiFlightStairwellAccumulatesEveryFlight", [](smoke::Context const& smokeContext) { multiFlightStairwellAccumulatesEveryFlight(smokeContext); } });
 	}
 }

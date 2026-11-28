@@ -33,7 +33,6 @@ endfunction()
 
 set(core_names
     savedWorldCreatesAndReopensAdjacentPackage
-    olderWorldWithoutReferenceStillLoads
     selectionEnforcesPackageNamingAndDirectory
     canonicalPackagesShareOneInstanceAndSameNamesNeverMerge
     duplicateUuidAndInvalidPackagesAreTransactional

@@ -1,14 +1,27 @@
-version: 15
+version: 76
+sectorImageSet: SectorAtlas
+objectImageSet: ObjectAtlas
+agentImageSet: AgentAtlas
+furnitureImageSet: FurnitureAtlas
+nextDumbwaiterId: 1
+nextFurnitureId: 1
 name: Stairwell Test 1
 randomSeed: 20250924
 cellsWide: 16
 levelsHigh: 6
-layers: 2
-layerNames:
-  - Layer 0
-  - Layer 1
+layerCount: 2
+levelNames:
+  - Level 0
+  - Level 1
+  - Level 2
+  - Level 3
+  - Level 4
+  - Level 5
+layers:
+  - name: Layer 0
+  - name: Layer 1
 agentTagRegistry:
-  resource: TestAgentTags
+  resource: test.tags.yaml
   expectedUuid: 5e9a3a89-0519-4813-ae6d-3ca7362028de
 construction:
   - type: corridor
@@ -53,72 +66,84 @@ construction:
     xOffset: 0.5
     id: 1
     name: Level 0 Left
+    properties: 0
   - type: marker
     sectorIndex: 0
     levelIndex: 0
     xOffset: 15.5
     id: 2
     name: Level 0 Right
+    properties: 0
   - type: marker
     sectorIndex: 1
     levelIndex: 0
     xOffset: 0.5
     id: 3
     name: Level 1 Left
+    properties: 0
   - type: marker
     sectorIndex: 1
     levelIndex: 0
     xOffset: 15.5
     id: 4
     name: Level 1 Right
+    properties: 0
   - type: marker
     sectorIndex: 2
     levelIndex: 0
     xOffset: 0.5
     id: 5
     name: Level 2 Left
+    properties: 0
   - type: marker
     sectorIndex: 2
     levelIndex: 0
     xOffset: 15.5
     id: 6
     name: Level 2 Right
+    properties: 0
   - type: marker
     sectorIndex: 3
     levelIndex: 0
     xOffset: 0.5
     id: 7
     name: Level 3 Left
+    properties: 0
   - type: marker
     sectorIndex: 3
     levelIndex: 0
     xOffset: 15.5
     id: 8
     name: Level 3 Right
+    properties: 0
   - type: marker
     sectorIndex: 4
     levelIndex: 0
     xOffset: 0.5
     id: 9
     name: Level 4 Left
+    properties: 0
   - type: marker
     sectorIndex: 4
     levelIndex: 0
     xOffset: 15.5
     id: 10
     name: Level 4 Right
+    properties: 0
   - type: marker
     sectorIndex: 5
     levelIndex: 0
     xOffset: 0.5
     id: 11
     name: Level 5 Left
+    properties: 0
   - type: marker
     sectorIndex: 5
     levelIndex: 0
     xOffset: 15.5
     id: 12
     name: Level 5 Right
+    properties: 0
   - type: stairwell
     layer: 1
     y: 0
@@ -143,12 +168,27 @@ construction:
     mountSide: left
     directionalCapacity: 0
     directionalBatchLimit: 4
-agentGroups: []
+agentGroups:
+  []
+accessPermissions:
+  []
+permissionSets:
+  []
+nextPermissionSetId: 1
+agentPermissionSetAssignments:
+  []
+accessPermissionGrants:
+  []
+interactionPermissionRequirements:
+  []
 nextMarkerId: 13
 nextAgentGroupId: 1
 agents:
   - id: 1
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 1
       flags: 0
       tags:
@@ -162,12 +202,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 3
       destinationSector: 1
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 2
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 2
       flags: 0
       tags:
@@ -181,12 +226,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 3
       destinationSector: 1
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 3
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 3
       flags: 0
       tags:
@@ -200,12 +250,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 6
       destinationSector: 2
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 4
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 4
       flags: 0
       tags:
@@ -219,12 +274,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 5
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 5
       flags: 0
       tags:
@@ -238,12 +298,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 7
       destinationSector: 3
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 6
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 6
       flags: 0
       tags:
@@ -257,12 +322,17 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 8
       destinationSector: 3
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 7
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 7
       flags: 0
       tags:
@@ -276,12 +346,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 8
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 8
       flags: 0
       tags:
@@ -295,12 +370,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 6
       destinationSector: 2
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 9
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 9
       flags: 0
       tags:
@@ -314,12 +394,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 10
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 10
       flags: 0
       tags:
@@ -333,12 +418,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 5
       destinationSector: 2
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 11
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 11
       flags: 0
       tags:
@@ -352,12 +442,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 2
       destinationSector: 0
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 12
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 12
       flags: 0
       tags:
@@ -371,12 +466,17 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 7
       destinationSector: 3
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 13
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 13
       flags: 0
       tags:
@@ -390,12 +490,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 10
       destinationSector: 4
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 14
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 14
       flags: 0
       tags:
@@ -409,12 +514,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 15
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 15
       flags: 0
       tags:
@@ -428,12 +538,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 7
       destinationSector: 3
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 16
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 16
       flags: 0
       tags:
@@ -447,12 +562,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 8
       destinationSector: 3
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 17
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 17
       flags: 0
       tags:
@@ -466,12 +586,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 18
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 18
       flags: 0
       tags:
@@ -485,12 +610,17 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 12
       destinationSector: 5
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 19
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 19
       flags: 0
       tags:
@@ -504,12 +634,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 20
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 20
       flags: 0
       tags:
@@ -523,12 +658,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 5
       destinationSector: 2
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 21
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 21
       flags: 0
       tags:
@@ -542,12 +682,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 22
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 22
       flags: 0
       tags:
@@ -561,12 +706,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 1
       destinationSector: 0
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 23
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 23
       flags: 0
       tags:
@@ -580,12 +730,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 1
       destinationSector: 0
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 24
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 24
       flags: 0
       tags:
@@ -599,12 +754,17 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 5
       destinationSector: 2
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 25
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 25
       flags: 0
       tags:
@@ -618,12 +778,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 12
       destinationSector: 5
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 26
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 26
       flags: 0
       tags:
@@ -637,12 +802,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 6
       destinationSector: 2
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 27
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 27
       flags: 0
       tags:
@@ -656,12 +826,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 3
       destinationSector: 1
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 28
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 28
       flags: 0
       tags:
@@ -675,12 +850,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 11
       destinationSector: 5
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 29
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 29
       flags: 0
       tags:
@@ -694,12 +874,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 5
       destinationSector: 2
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 30
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 30
       flags: 0
       tags:
@@ -713,12 +898,17 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 4
       destinationSector: 1
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 31
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 31
       flags: 0
       tags:
@@ -732,12 +922,17 @@ agents:
     localX: 0.5
     localY: 0
     path:
+      destinationMarker: 10
       destinationSector: 4
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 32
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 32
       flags: 0
       tags:
@@ -751,12 +946,17 @@ agents:
     localX: 1.25
     localY: 0
     path:
+      destinationMarker: 7
       destinationSector: 3
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 33
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 33
       flags: 0
       tags:
@@ -770,12 +970,17 @@ agents:
     localX: 2
     localY: 0
     path:
+      destinationMarker: 4
       destinationSector: 1
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 34
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 34
       flags: 0
       tags:
@@ -789,12 +994,17 @@ agents:
     localX: 15.5
     localY: 0
     path:
+      destinationMarker: 3
       destinationSector: 1
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 35
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 35
       flags: 0
       tags:
@@ -808,12 +1018,17 @@ agents:
     localX: 14.75
     localY: 0
     path:
+      destinationMarker: 2
       destinationSector: 0
       destinationLocalX: 15.5
       destinationLocalY: 0
       active: true
+      action: idle
   - id: 36
     agent:
+      type: Human
+      typeId: Human
+      resource: human.agent.lua
       name: Agent 36
       flags: 0
       tags:
@@ -827,7 +1042,9 @@ agents:
     localX: 14
     localY: 0
     path:
+      destinationMarker: 3
       destinationSector: 1
       destinationLocalX: 0.5
       destinationLocalY: 0
       active: true
+      action: idle

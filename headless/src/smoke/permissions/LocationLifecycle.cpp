@@ -176,6 +176,4 @@ void permission_smoke::registerLocationLifecycle(std::vector<smoke::Check>& chec
 {
 	checks.push_back({ "locationLifecycleRoom", [](smoke::Context const&) { lifecycle(false); } });
 	checks.push_back({ "locationLifecycleCorridor", [](smoke::Context const&) { lifecycle(true); } });
-	checks.push_back({ "locationLifecycleMalformedRoom", [](smoke::Context const&) { malformed(false); } });
-	checks.push_back({ "locationLifecycleMalformedCorridor", [](smoke::Context const&) { malformed(true); } });
 }

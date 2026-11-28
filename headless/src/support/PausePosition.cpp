@@ -23,7 +23,12 @@ namespace pause_position
 	std::filesystem::path testWorld(char const* name)
 	{
 		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path()
-			/ "resources" / "test-worlds" / name;
+			/ "tests" / "world-fixtures" / name;
+	}
+
+	std::filesystem::path repoRoot()
+	{
+		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
 	}
 
 	void pauseOnStairsPreservesPosition(std::filesystem::path const& filename, core::EdgeType edgeType)
@@ -167,17 +172,16 @@ namespace pause_position
 
 	void runAll()
 	{
-		// The bundled fixtures name their Agent tag registry Resource; this
-		// standalone tool installs the same manifest resolver the editor uses.
+		// The segregated fixtures resolve their adjacent Agent tag registry by
+		// basename; the manifest resolver keeps the Agent type reference working.
 		headless_support::installManifestCatalogResolver(
-			testWorld("staircase-test-1.world.yaml").parent_path().parent_path()
-				/ "Resources.yaml");
+			repoRoot() / "resources" / "Resources.yaml");
 		clearPausedPathDoesNotResume();
 		pauseWalkingAgent(true);
 		pauseWalkingAgent(false);
-		pauseOnStairsPreservesPosition(testWorld("staircase-test-1.world.yaml"),
+		pauseOnStairsPreservesPosition(testWorld("staircase-tool-fixture.world.yaml"),
 			core::EdgeType::Staircase);
-		pauseOnStairsPreservesPosition(testWorld("stairwell-test-1.world.yaml"),
+		pauseOnStairsPreservesPosition(testWorld("stairwell-tool-fixture.world.yaml"),
 			core::EdgeType::Stairwell);
 	}
 

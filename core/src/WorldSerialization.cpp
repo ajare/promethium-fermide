@@ -732,128 +732,10 @@ namespace core
 	void World::serializeImpl(Serializer& serializer, SerializationWorkData& workData) const
 	{
 		serializer.beginMap("world");
-		// Version 32 adds static Room/Corridor passage requirements.
-		// Version 30 adds authoring-only ordinary Lift destination requirements.
-		// Version 28 gives transport landing controls stable per-landing requirements.
-		// Version 27 gives extensible Ladder and Force Bridge controls stable requirements.
-		// Version 26 adds Permission sets and Agent assignments. Version 25 gives
-		// ordinary and Bulkhead Door controls stable side-specific permission requirements. Version 24 adds buttonless manual ordinary Door permission requirements.
-		// Version 23 adds World-owned Access permission definitions, direct Agent
-		// grants, and Interaction point requirements. Version 17 adds the Marker
-		// properties bitfield. Version 15 renames the
-		// vertical-position schema fields from Deck to Level. Version 14 adds the
-		// authored deterministic random seed and recursive
-		// List/Record behaviour configuration values. Version 13 adds typed
-		// per-Agent behaviour assignments. Version 12 adds
-		// the optional external Agent behaviour registry package reference.
-		// Version 11 gives every Marker stable identity and a
-		// World-unique name.
-		// Version 10 adds the optional external Agent tag registry reference.
-		// Version 9 is the first schema that persists Agent groups, and with
-		// them each Agent's optional Agent group assignment (ticket #110). The
-		// two arrived together because one is meaningless without the other: an
-		// assignment references a group the same document defines. Version 8 is
-		// the first that persists a regular Door's physical height, and version
-		// 7 the first that persists Door opening styles. Version 10 also carries
-		// each Agent's stable-ID tag assignment set when a registry is referenced.
-		// Older readers cap out
-		// at their own version, so they refuse these files instead of silently
-		// dropping fields they do not know.
-		//
-		// A version-9 document also carries `nextAgentGroupId`, the Agent-group
-		// allocator's high-water mark (#123). It is an added field rather than a
-		// new version: a reader that predates it still opens these files and
-		// falls back to deriving the next ID from the groups that survive.
-		// Version 33 adds ordinary Door authored Broken condition.
-		// Version 34 extends authored Broken condition to Bulkhead Doors.
-		// Version 36 adds authored Broken Escalators.
-		// Version 37 adds whole-Lift authored Broken condition.
-		// Version 38 extends whole-transport Broken condition to Platform lifts.
-		// Version 39 adds authored whole-coupled-Shuttle Broken condition.
-		// Version 40 adds authored same-Layer Airlock chambers and prior wall states.
-		// Version 41 adds independent outside Airlock control requirements.
-		// Version 42 retains detached original wall ends after Airlock edits.
-		// Version 43 adds directional capacity-one authored Security scanners.
-		// Version 43 adds distinct non-traversable BoothWindow authored records.
-		// Version 44 adds authored BoothWindow panel requirements.
-		// Version 45 expands scanner records into Chamber with an explicit subtype.
-		// Version 46 adds width-capacity Decontamination Chambers.
-		// Version 47 adds complete authored Dumbwaiter units and stable identity.
-		// Version 48 adds independent Dumbwaiter landing requirements.
-		// Version 49 adds chronological whole-unit Dumbwaiter moves.
-		// The Furniture branch independently added Furniture in 43, layouts in
-		// 44, instance Local depth in 45, Agent Local depth in 46, and authored
-		// Path destination identity in 47.
-		// Version 50 combines Furniture and Dumbwaiter authored state.
-		// Version 52 adds authored Access panel speed overrides.
-		// Version 55 stores Furniture, Agent tag registry, and Agent behaviour
-		// registry references as application Resource names (ADR 0010) rather
-		// than adjacent file basenames. Pre-55 documents that still carry a
-		// filename/package are read as legacy names for compatibility.
-		// Version 57 adds optional ordinary Regular Door Height scale.
-		// Version 58 adds the authored Broken open percentage for ordinary Doors.
-		// Version 59 adds optional one-cell-high Room height scale.
-		// Version 60 persists immutable Agent type identity.
-		// Version 61 persists the stable Agent type ID and its application
-		// Resource reference; pre-61 records resolve the type by the legacy
-		// presentation name only.
-		// Version 62 adds independent individual Object usage overrides.
-		// Version 63 adds independently inherited Remote Access panels overrides.
-		// Version 64 adds independently inherited Remote BoothWindow shutters overrides.
-		// Version 66 adds the World's sector ImageSet resource name.
-		// Version 65 adds authored transport Stop short names.
-		// Version 67 adds the World's Agent ImageSet resource name.
-		// Version 68 adds the World's Furniture ImageSet resource name.
-		// Version 69 adds the World's Objects ImageSet resource name, the fourth
-		// of the four viewport atlases a World selects (#1022). It is written
-		// beside the other three and read with the same default, so a pre-69
-		// document - which carries no such field - draws the Objects atlas it
-		// drew before the choice existed.
-		// Version 70 lets a Sector's construction record carry surface variant
-		// entries: cells of that Sector wearing a variant of its type's tile
-		// rather than the base (#1040). A pre-70 document carries no such field
-		// on any record, so it loads as no variants recorded and draws the base
-		// everywhere, which is exactly what it drew before the feature existed.
-		// Version 71 replaces the legacy `layerNames` array with the Layer table:
-		// a `layers` array of named-field records, each carrying the Layer's name
-		// and its optional Layer Image set (#1085). The declared Layer count moves
-		// to `layerCount`, which frees the `layers` name for the table. A record
-		// with no `sectorImageSet` field inherits the World's sector Image set, and
-		// the legacy `layerNames` reader stays, so a pre-71 document - which names
-		// no per-Layer sheet anywhere - loads with every Layer inheriting.
-		// Version 72 lets a Sector's construction record carry a floor depth:
-		// a signed count of pixels at 1x zoom saying how far that Sector lifts
-		// the Layers behind it (#1101). A pre-72 document carries no such field
-		// on any record, so it loads as no depth recorded, which lifts nothing,
-		// which is exactly the flat picture it drew before the feature existed.
-		// Version 73 adds the author's floor depth scheme: a sparse per-Sector
-		// type default map on the World (#1103). A Sector with no override of
-		// its own follows its type, so one number here moves every Sector of
-		// that type at once. A pre-73 document carries no such array, so it
-		// loads with no type holding an opinion, every Sector reading zero, and
-		// the flat picture it drew before unchanged.
-		// Version 74 lets a recorded floor depth hold zero: the presence of
-		// the field is the override and the value is the depth, so a Sector
-		// can be pinned to the unlifted position while its type default
-		// lifts (#1112). A pre-74 writer never emitted a zero depth, so a
-		// document claiming an older version while carrying one did not come
-		// from this writer, and the reader refuses it rather than guessing.
-		// Version 75 adds the Corridor floor depth: one optional rung that
-		// every Corridor takes and no Room does (#1115), because Room and
-		// Corridor are one key in the version-73 type map. A pre-75 document
-		// carries no such field, so it loads with no rung, every Corridor
-		// following `Location` exactly as it always did, and no migration
-		// pass.
-		// Version 76 removes the per-Layer Sector sheet. A Layer's record in the
-		// `layers` table carries its name and nothing else, because every Layer
-		// draws the World's sector Image set (#1125). A pre-76 document that had
-		// bound a Layer writes a `sectorImageSet` field inside that Layer's record;
-		// the reader neither asks for it nor carries it, so the field is dropped
-		// silently and the Layer draws the World's sheet. Nothing is refused and
-		// nothing is migrated - the binding was artwork only, and its absence
-		// changes no traversal, capacity, pathing or simulation state. The bump is
-		// what tells a World that never carried bindings apart from one that
-		// carried them and dropped them on the way in.
+		// The World schema version. A document must carry this exact value to load:
+		// the reader refuses every other version rather than translating, defaulting
+		// or migrating it. Bumping WorldSchemaVersion therefore invalidates every
+		// document written before the bump.
 		serializer.writeUint32("version", WorldSchemaVersion);
 		serializer.writeString("sectorImageSet", mSectorImageSetResourceName);
 		serializer.writeString("objectImageSet", mObjectImageSetResourceName);
@@ -1112,42 +994,12 @@ namespace core
 	}
 
 	World::ConstructionRecord World::deserializeConstructionRecord(
-		Serializer& serializer, uint32_t version) const
+		Serializer& serializer) const
 	{
 		ConstructionRecord record;
-		if (version == 1)
-		{
-			auto const kind = serializer.readUint32("kind");
-			if (kind > static_cast<uint32_t>(ConstructionType::ObjectTombstone))
-				throw SerializationException("Unknown World construction record kind");
-			record.type = static_cast<ConstructionType>(kind);
-			record.name = serializer.readString("name");
-			record.a = serializer.readUint32("a"); record.b = serializer.readUint32("b");
-			record.c = serializer.readUint32("c"); record.d = serializer.readUint32("d");
-			record.e = serializer.readUint32("e"); record.f = serializer.readUint32("f");
-			record.g = serializer.readUint32("g"); record.i = serializer.readInt32("i");
-			record.j = serializer.readInt32("j"); record.x = serializer.readFloat("x");
-			record.y = serializer.readFloat("y"); record.p = serializer.readBool("p");
-			record.q = serializer.readBool("q");
-			serializer.beginArray("values", false);
-			while (serializer.nextArrayItem()) record.values.push_back(serializer.readUint32());
-			serializer.endArray();
-			return record;
-		}
 
 		auto readLayer = [&](char const* field) -> uint32_t
 		{
-			// Version 4 writes a layer index. Early version 4 and 5 YAML writers also
-			// used the legacy "fore" / "back" names, so those old schema versions
-			// inspect the scalar as text. Newer schemas read its declared integer
-			// type directly, which also preserves strict binary type matching.
-			if (version <= 5)
-			{
-				auto const legacy = serializer.readString(field, true, "");
-				if (legacy == "fore") return static_cast<uint32_t>(0);
-				if (legacy == "back") return static_cast<uint32_t>(layerBehind(0));
-			}
-
 			auto const layer = serializer.readUint32(field);
 			if (layer >= static_cast<uint32_t>(mLayers.size()))
 			{
@@ -1199,7 +1051,7 @@ namespace core
 		};
 		auto readLandingRequirements = [&](char const* field)
 		{
-			if (version < 28 || !serializer.hasField(field)) return;
+			if (!serializer.hasField(field)) return;
 			serializer.beginArray(field);
 			while (serializer.nextArrayItem())
 			{
@@ -1223,7 +1075,6 @@ namespace core
 		{
 			if (serializer.hasField("stopShortNames"))
 			{
-				if (version < 65) throw SerializationException("Stop short names require World schema version 65 or later");
 				serializer.beginArray("stopShortNames");
 				while (serializer.nextArrayItem())
 				{
@@ -1235,7 +1086,7 @@ namespace core
 				if (!record.stopShortNames.empty() && record.stopShortNames.size() != record.values.size())
 					throw SerializationException("Stop short names must be parallel to transport Stops");
 			}
-			if (version < 30 || !serializer.hasField("destinationPermissionRequirements")) return;
+			if (!serializer.hasField("destinationPermissionRequirements")) return;
 			serializer.beginArray("destinationPermissionRequirements");
 			while (serializer.nextArrayItem())
 			{
@@ -1273,7 +1124,7 @@ namespace core
 		};
 		auto readControlRequirement = [&](size_t slot, char const* field, bool wide = false)
 		{
-			if (version < 27 || !serializer.hasField(field)) return;
+			if (!serializer.hasField(field)) return;
 			serializer.beginArray(field);
 			while (serializer.nextArrayItem())
 			{
@@ -1284,20 +1135,9 @@ namespace core
 			}
 			serializer.endArray();
 		};
-		auto readRenamedUint32 = [&](char const* field, char const* legacyField)
-		{
-			return serializer.readUint32(serializer.hasField(field) ? field : legacyField);
-		};
-		auto readRenamedFloat = [&](char const* field, char const* legacyField, bool optional = false,
-			float defaultValue = 0.0f)
-		{
-			return serializer.readFloat(serializer.hasField(field) ? field : legacyField,
-				optional, defaultValue);
-		};
-
 		auto const typeName = serializer.readString("type");
 		record.type = constructionTypeFromName(typeName);
-		if (version >= 56 && serializer.hasField("doorSpeeds"))
+		if (serializer.hasField("doorSpeeds"))
 		{
 			serializer.beginArray("doorSpeeds");
 			while (serializer.nextArrayItem())
@@ -1310,8 +1150,6 @@ namespace core
 		}
 		if (serializer.hasField("locationPermissionRequirement"))
 		{
-			if (version < 32)
-				throw SerializationException("Location permission requirements require World schema version 32 or later");
 			if (record.type != ConstructionType::Room && record.type != ConstructionType::Corridor)
 				throw SerializationException("Location permission requirements are supported only by Rooms and Corridors");
 			serializer.beginArray("locationPermissionRequirement");
@@ -1326,13 +1164,13 @@ namespace core
 		case ConstructionType::Corridor:
 			record.layer = readLayerOr("layer", 0u);
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = serializer.readUint32("cellsWide"); record.d = readRenamedUint32("levelsHigh", "decksHigh"); break;
+			record.c = serializer.readUint32("cellsWide"); record.d = serializer.readUint32("levelsHigh"); break;
 		case ConstructionType::Room:
 			record.name = serializer.readString("name"); record.a = readLayer("layer");
 			record.b = serializer.readUint32("y"); record.c = serializer.readUint32("x");
-			record.d = serializer.readUint32("cellsWide"); record.e = readRenamedUint32("levelsHigh", "decksHigh");
-			record.x = readRenamedFloat("topLevelHeight", "topDeckHeight");
-			if (version >= 59 && serializer.hasField("hasHeightScale") && serializer.readBool("hasHeightScale"))
+			record.d = serializer.readUint32("cellsWide"); record.e = serializer.readUint32("levelsHigh");
+			record.x = serializer.readFloat("topLevelHeight");
+			if (serializer.hasField("hasHeightScale") && serializer.readBool("hasHeightScale"))
 				record.roomHeightScale = serializer.readFloat("heightScale");
 			if (!Location::roomHeightScaleIsValid(record.roomHeightScale)
 				|| (record.roomHeightScale && record.e != 1))
@@ -1341,7 +1179,7 @@ namespace core
 		case ConstructionType::Ladder:
 			record.layer = readLayerOr("layer", layerBehind(0));
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = readRenamedUint32("levelsHigh", "decksHigh"); record.p = serializer.readBool("extensible");
+			record.c = serializer.readUint32("levelsHigh"); record.p = serializer.readBool("extensible");
 			record.q = serializer.readBool("startExtended");
 			(void)serializer.readFloat("agentSpacing", true, CORE_LADDER_SLOT_SPACING);
 			record.d = serializer.readUint32("directionalBatchLimit");
@@ -1350,7 +1188,7 @@ namespace core
 		case ConstructionType::Stairwell:
 			record.layer = readLayerOr("layer", layerBehind(0));
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = readRenamedUint32("levelsHigh", "decksHigh"); record.i = readSide("mountSide");
+			record.c = serializer.readUint32("levelsHigh"); record.i = readSide("mountSide");
 			record.d = serializer.readUint32("directionalCapacity");
 			record.e = serializer.readUint32("directionalBatchLimit"); break;
 		case ConstructionType::Staircase:
@@ -1360,7 +1198,6 @@ namespace core
 			record.x = serializer.readFloat("speed", true, 0.0f);
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 36) throw SerializationException("Escalator Broken condition requires World schema version 36 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 				if (record.initiallyBroken && record.x == 0.0f)
 					throw SerializationException("Stationary Staircases cannot be Broken");
@@ -1369,7 +1206,7 @@ namespace core
 		case ConstructionType::Lift:
 			record.layer = readLayerOr("layer", layerBehind(0));
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = serializer.readUint32("cellsWide"); record.e = readRenamedUint32("levelsHigh", "decksHigh");
+			record.c = serializer.readUint32("cellsWide"); record.e = serializer.readUint32("levelsHigh");
 			readStops(); readStopDoorOpenStyles("stopDoorOpenStyles", "Lift stop");
 			readDestinationRequirements();
 			readLandingRequirements("landingControlPermissionRequirements"); record.d = serializer.readUint32("capacity");
@@ -1378,21 +1215,18 @@ namespace core
 			record.g = serializer.readUint32("initialStop");
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 37) throw SerializationException("Lift Broken condition requires World schema version 37 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 			}
 			break;
 		case ConstructionType::Chamber:
 			if (typeName == "chamber")
 			{
-				if (version < 45) throw SerializationException("Chambers require World schema version 45 or later");
 				auto subtype = serializer.readString("subtype");
-				if (subtype == "decontamination" && version >= 46) record.chamberSubtype = ChamberSubtype::Decontamination;
+				if (subtype == "decontamination") record.chamberSubtype = ChamberSubtype::Decontamination;
 				else if (subtype != "securityScanner") throw SerializationException("Unsupported Chamber subtype");
 			}
 			else
 			{
-				if (version < 43) throw SerializationException("Security scanners require World schema version 43 or later");
 				if (serializer.hasField("subtype") && serializer.readString("subtype") != "securityScanner")
 					throw SerializationException("Unsupported Chamber subtype");
 			}
@@ -1412,7 +1246,6 @@ namespace core
 				throw SerializationException("Invalid Security scanner configuration");
 			break;
 		case ConstructionType::Airlock:
-			if (version < 40) throw SerializationException("Airlocks require World schema version 40 or later");
 			record.layer = serializer.readUint32("layer");
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
 			record.c = serializer.readUint32("cellsWide");
@@ -1420,9 +1253,6 @@ namespace core
 			record.p = serializer.readBool("leftWasOpen"); record.q = serializer.readBool("rightWasOpen");
 			if (serializer.hasField("initiallyBroken"))
 				throw SerializationException("Airlocks do not support Broken authoring");
-			if (version < 41 && (serializer.hasField("leftControlPermissionRequirement")
-				|| serializer.hasField("rightControlPermissionRequirement")))
-				throw SerializationException("Airlock control requirements require World schema version 41 or later");
 			readControlRequirement(0, "leftControlPermissionRequirement");
 			readControlRequirement(1, "rightControlPermissionRequirement");
 			break;
@@ -1441,7 +1271,6 @@ namespace core
 			record.p = serializer.readBool("allowPartialLandings");
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 39) throw SerializationException("Shuttle Broken condition requires World schema version 39 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 			}
 			break;
@@ -1466,10 +1295,10 @@ namespace core
 				? readActivation("preButtonActivation") : -1;
 			record.x = serializer.readFloat("holdOpenSeconds"); record.d = serializer.readUint32("crossingLanes");
 			record.j = readOpenStyle("openStyle");
-			if (version >= 56 && serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
+			if (serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
 				record.doorSpeed = serializer.readFloat("speed");
 			if (!Door::speedIsValid(record.doorSpeed)) throw SerializationException("Invalid Door speed");
-			if (version >= 57 && serializer.hasField("hasHeightScale") && serializer.readBool("hasHeightScale"))
+			if (serializer.hasField("hasHeightScale") && serializer.readBool("hasHeightScale"))
 				record.doorHeightScale = serializer.readFloat("heightScale");
 			else if (serializer.hasField("heightScale")) record.doorHeightScale = serializer.readFloat("heightScale");
 			if (!Door::heightScaleIsValid(record.doorHeightScale)
@@ -1477,19 +1306,15 @@ namespace core
 				throw SerializationException("Invalid Door Height scale");
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 33) throw SerializationException(
-					"Door Broken condition requires World schema version 33 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 			}
 			if (serializer.hasField("brokenOpenPercentage"))
 			{
-				if (version < 58) throw SerializationException(
-					"Door broken open percentage requires World schema version 58 or later");
 				record.brokenOpenPercentage = serializer.readFloat("brokenOpenPercentage");
 				if (!Door::brokenOpenPercentageIsValid(record.brokenOpenPercentage))
 					throw SerializationException("Invalid Door broken open percentage");
 			}
-			if (version >= 24 && serializer.hasField("permissionRequirement"))
+			if (serializer.hasField("permissionRequirement"))
 			{
 				serializer.beginArray("permissionRequirement");
 				while (serializer.nextArrayItem())
@@ -1503,33 +1328,30 @@ namespace core
 				}
 				serializer.endArray();
 			}
-			if (version >= 25)
-				for (size_t controlSide = 0; controlSide < 2; ++controlSide)
+			for (size_t controlSide = 0; controlSide < 2; ++controlSide)
+			{
+				auto const* field = controlSide == 0 ? "foreControlPermissionRequirement"
+					: "backControlPermissionRequirement";
+				if (!serializer.hasField(field)) continue;
+				serializer.beginArray(field);
+				while (serializer.nextArrayItem())
 				{
-					auto const* field = controlSide == 0 ? "foreControlPermissionRequirement"
-						: "backControlPermissionRequirement";
-					if (!serializer.hasField(field)) continue;
-					serializer.beginArray(field);
-					while (serializer.nextArrayItem())
-					{
-						// Door control requirements, like manual requirements, use
-						// uint64 on the wire (including binary history snapshots).
-						auto permission = serializer.readUint64("");
-						if (permission == 0 || permission > AccessPermission::Capacity)
-							throw SerializationException("Invalid Door control Access permission ID");
-						record.controlPermissionRequirements[controlSide].push_back(static_cast<uint32_t>(permission));
-					}
-					serializer.endArray();
+					// Door control requirements, like manual requirements, use
+					// uint64 on the wire (including binary history snapshots).
+					auto permission = serializer.readUint64("");
+					if (permission == 0 || permission > AccessPermission::Capacity)
+						throw SerializationException("Invalid Door control Access permission ID");
+					record.controlPermissionRequirements[controlSide].push_back(static_cast<uint32_t>(permission));
 				}
+				serializer.endArray();
+			}
 			break;
 		case ConstructionType::MoveDumbwaiter:
-			if (version < 49) throw SerializationException("Dumbwaiter movement requires World schema version 49");
 			record.dumbwaiterId = DumbwaiterId{serializer.readUint64("id")};
 			record.layer = readLayer("layer");
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
 			break;
 		case ConstructionType::Dumbwaiter:
-			if (version < 47) throw SerializationException("Dumbwaiter requires World schema version 47");
 			record.dumbwaiterId = DumbwaiterId{serializer.readUint64("id")};
 			record.layer = readLayer("layer");
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
@@ -1539,7 +1361,6 @@ namespace core
 				auto field = stop == 0 ? "lowerLandingPermissionRequirement" : "upperLandingPermissionRequirement";
 				if (serializer.hasField(field))
 				{
-					if (version < 48) throw SerializationException("Dumbwaiter landing requirements require World schema version 48");
 					readControlRequirement(stop, field);
 				}
 			}
@@ -1550,10 +1371,8 @@ namespace core
 			break;
 		case ConstructionType::BoothWindow:
 		{
-			if (version < 43) throw SerializationException("BoothWindow requires World schema version 43");
 			if (serializer.hasField("panelPermissionRequirement"))
 			{
-				if (version < 44) throw SerializationException("BoothWindow panel requirements require World schema version 44");
 				readControlRequirement(1, "panelPermissionRequirement");
 			}
 			if (serializer.hasField("traversable") || serializer.hasField("style") || serializer.hasField("initiallyBroken"))
@@ -1573,7 +1392,7 @@ namespace core
 			static char const* styles[] = { "clear", "tinted", "frosted" };
 			record.a = readLayer("layer"); record.b = serializer.readUint32("y");
 			record.c = serializer.readUint32("x"); record.d = serializer.readUint32("cellsWide");
-			record.e = readRenamedUint32("levelsHigh", "decksHigh"); record.p = serializer.readBool("traversable");
+			record.e = serializer.readUint32("levelsHigh"); record.p = serializer.readBool("traversable");
 			auto const state = serializer.readString("initialState"); auto const style = serializer.readString("style");
 			auto stateIt = find(begin(states), end(states), state); auto styleIt = find(begin(styles), end(styles), style);
 			if (stateIt == end(states) || styleIt == end(styles)) throw SerializationException("Unknown Window state or style");
@@ -1588,60 +1407,55 @@ namespace core
 			record.d = serializer.readUint32("crossingLanes");
 			record.y = serializer.readFloat("automaticSensorDistance", true,
 				CORE_BULKHEAD_DOOR_AUTOMATIC_SENSOR_DISTANCE);
-			if (version >= 56 && serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
+			if (serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
 				record.doorSpeed = serializer.readFloat("speed");
 			if (!Door::speedIsValid(record.doorSpeed)) throw SerializationException("Invalid Bulkhead Door speed");
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 34) throw SerializationException(
-					"Bulkhead Door Broken condition requires World schema version 34 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 			}
 			if (serializer.hasField("brokenOpenPercentage"))
 			{
-				if (version < 58) throw SerializationException(
-					"Bulkhead Door broken open percentage requires World schema version 58 or later");
 				record.brokenOpenPercentage = serializer.readFloat("brokenOpenPercentage");
 				if (!Door::brokenOpenPercentageIsValid(record.brokenOpenPercentage))
 					throw SerializationException("Invalid Bulkhead Door broken open percentage");
 			}
-			if (version >= 25)
-				for (size_t controlSide = 0; controlSide < 2; ++controlSide)
+			for (size_t controlSide = 0; controlSide < 2; ++controlSide)
+			{
+				auto const* field = controlSide == 0 ? "foreControlPermissionRequirement"
+					: "backControlPermissionRequirement";
+				if (!serializer.hasField(field)) continue;
+				serializer.beginArray(field);
+				while (serializer.nextArrayItem())
 				{
-					auto const* field = controlSide == 0 ? "foreControlPermissionRequirement"
-						: "backControlPermissionRequirement";
-					if (!serializer.hasField(field)) continue;
-					serializer.beginArray(field);
-					while (serializer.nextArrayItem())
-					{
-						auto permission = serializer.readUint64("");
-						if (permission == 0 || permission > std::numeric_limits<uint32_t>::max())
-							throw SerializationException("Invalid control Access permission ID");
-						record.controlPermissionRequirements[controlSide].push_back(static_cast<uint32_t>(permission));
-					}
-					serializer.endArray();
+					auto permission = serializer.readUint64("");
+					if (permission == 0 || permission > std::numeric_limits<uint32_t>::max())
+						throw SerializationException("Invalid control Access permission ID");
+					record.controlPermissionRequirements[controlSide].push_back(static_cast<uint32_t>(permission));
 				}
+				serializer.endArray();
+			}
 			break;
 		case ConstructionType::LightSwitch:
 			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("xOffset");
 			readControlRequirement(0, "permissionRequirement", true); break;
 		case ConstructionType::ForceBridge:
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
 			record.c = serializer.readUint32("xOffset"); record.d = serializer.readUint32("width");
 			record.i = readSide("fromSide"); record.p = serializer.readBool("extensible");
 			record.q = serializer.readBool("startExtended"); record.e = serializer.readUint32("controlCount");
 			readControlRequirement(0, "leftControlPermissionRequirement", true);
 			readControlRequirement(1, "rightControlPermissionRequirement", true); break;
 		case ConstructionType::SectorLadder:
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
-			record.c = serializer.readUint32("xOffset"); record.d = readRenamedUint32("levelsHigh", "decksHigh");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
+			record.c = serializer.readUint32("xOffset"); record.d = serializer.readUint32("levelsHigh");
 			record.p = serializer.readBool("extensible"); record.q = serializer.readBool("startExtended");
 			(void)serializer.readFloat("agentSpacing", true, CORE_LADDER_SLOT_SPACING);
 			record.e = serializer.readUint32("directionalBatchLimit");
 			readControlRequirement(0, "lowControlPermissionRequirement", true);
 			readControlRequirement(1, "highControlPermissionRequirement", true); break;
 		case ConstructionType::PlatformLift:
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
 			record.c = serializer.readUint32("xOffset"); record.d = serializer.readUint32("cellsWide");
 			readStops(); readLandingRequirements("landingControlPermissionRequirements");
 			record.e = serializer.readUint32("capacity");
@@ -1653,46 +1467,35 @@ namespace core
 			record.z = serializer.readFloat("stopDurationSeconds", true, record.y);
 			if (serializer.hasField("initiallyBroken"))
 			{
-				if (version < 38) throw SerializationException("Platform lift Broken condition requires World schema version 38 or later");
 				record.initiallyBroken = serializer.readBool("initiallyBroken");
 			}
 			readDestinationRequirements();
 			break;
 		case ConstructionType::Walkway:
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
 			record.c = serializer.readUint32("xOffset"); break;
 		case ConstructionType::Furniture:
-			if (version < 43) throw SerializationException("Furniture requires World schema 43 or later");
 			record.a = serializer.readUint32("sectorIndex");
 			record.furnitureId = serializer.readUint64("id");
 			record.definitionKey = serializer.readString("definition");
 			record.name = serializer.readString("name");
 			record.x = serializer.readFloat("x");
 			record.y = serializer.readFloat("y");
-			if (version < 45 && serializer.hasField("localDepth"))
-				throw SerializationException("Furniture Local depth requires World schema 45 or later");
-			record.furnitureDepth = version >= 45 ? serializer.readInt32("localDepth") : 0;
-			if (version >= 44)
+			record.furnitureDepth = serializer.readInt32("localDepth");
+			serializer.beginArray("destinations");
+			while (serializer.nextArrayItem())
 			{
-				serializer.beginArray("destinations");
-				while (serializer.nextArrayItem())
-				{
-					serializer.beginMap("");
-					record.furnitureDestinations.push_back({ serializer.readString("usablePoint"),
-						MarkerId{ serializer.readUint64("markerId") }, serializer.readString("markerName"),
-						serializer.readUint32("properties") });
-					serializer.endMap();
-				}
-				serializer.endArray();
+				serializer.beginMap("");
+				record.furnitureDestinations.push_back({ serializer.readString("usablePoint"),
+					MarkerId{ serializer.readUint64("markerId") }, serializer.readString("markerName"),
+					serializer.readUint32("properties") });
+				serializer.endMap();
 			}
-			else record.furnitureDestinations.push_back({ serializer.readString("usablePoint"),
-				MarkerId{ serializer.readUint64("markerId") }, serializer.readString("markerName"),
-				serializer.readUint32("properties") });
+			serializer.endArray();
 			break;
 		case ConstructionType::AccessPanel:
 		case ConstructionType::ConfigureAccessPanel:
 		case ConstructionType::RemoveAccessPanel:
-			if (version < 51) throw SerializationException("Access panels require schema 51");
 			record.a = serializer.readUint32("sectorIndex");
 			record.b = serializer.readUint32("levelOffset"); record.c = serializer.readUint32("xOffset");
 			if (record.type != ConstructionType::RemoveAccessPanel)
@@ -1700,37 +1503,30 @@ namespace core
 				if (serializer.readString("panelType") != "empty") throw SerializationException("Unknown Access panel type");
 				record.x = serializer.readFloat("width"); record.y = serializer.readFloat("height"); record.z = serializer.readFloat("yOffset");
 				if (!AccessPanel::geometryIsValid({record.x, record.y, record.z})) throw SerializationException("Invalid Access panel geometry");
-				if (version >= 52 && serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
+				if (serializer.hasField("hasSpeedOverride") && serializer.readBool("hasSpeedOverride"))
 					record.accessPanelSpeed = serializer.readFloat("speed");
 				if (!AccessPanel::speedIsValid(record.accessPanelSpeed)) throw SerializationException("Invalid Access panel speed");
 			}
 			break;
 		case ConstructionType::Marker:
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
 			record.x = serializer.readFloat("xOffset");
-			if (version >= 11)
-			{
-				record.markerId = MarkerId{ serializer.readUint64("id") };
-				record.name = serializer.readString("name");
-			}
-			if (version >= 17)
-			{
-				record.c = serializer.readUint32("properties");
-				if (record.c & ~markerPropertyBit(MarkerProperty::BlocksPathing))
-					throw SerializationException("Serialized Marker properties contain unknown bits");
-			}
-			break;
+			record.markerId = MarkerId{ serializer.readUint64("id") };
+			record.name = serializer.readString("name");
+		record.c = serializer.readUint32("properties");
+			if (record.c & ~markerPropertyBit(MarkerProperty::BlocksPathing))
+				throw SerializationException("Serialized Marker properties contain unknown bits");
+		break;
 		case ConstructionType::RemoveWall:
 			if (serializer.hasField("airlockWallRestoration"))
 			{
-				if (version < 42) throw SerializationException("Airlock wall restoration requires World schema version 42 or later");
 				record.p = serializer.readBool("airlockWallRestoration");
 			}
-			record.a = serializer.readUint32("sectorIndex"); record.b = readRenamedUint32("levelIndex", "deckIndex");
+			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("levelIndex");
 			record.i = readSide("side"); break;
 		case ConstructionType::RemoveMarker:
 			record.a = serializer.readUint32("sectorIndex"); record.b = serializer.readUint32("objectIndex");
-			if (version >= 11) record.markerId = MarkerId{ serializer.readUint64("id") };
+			record.markerId = MarkerId{ serializer.readUint64("id") };
 			break;
 		case ConstructionType::ObjectTombstone:
 			record.a = serializer.readUint32("sectorIndex");
@@ -1739,7 +1535,7 @@ namespace core
 		case ConstructionType::Background:
 			record.layer = readLayer("layer");
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = serializer.readUint32("cellsWide"); record.d = readRenamedUint32("levelsHigh", "decksHigh");
+			record.c = serializer.readUint32("cellsWide"); record.d = serializer.readUint32("levelsHigh");
 			// A hand-authored record may leave the colour out and take the default.
 			record.f = serializer.readUint32("colour", true,
 				packBackgroundColour(BackgroundColour{}));
@@ -1751,8 +1547,8 @@ namespace core
 			record.name = serializer.readString("name", true, Facade::defaultName());
 			record.layer = readLayer("layer");
 			record.a = serializer.readUint32("y"); record.b = serializer.readUint32("x");
-			record.c = serializer.readUint32("cellsWide"); record.d = readRenamedUint32("levelsHigh", "decksHigh");
-			record.x = readRenamedFloat("topLevelHeight", "topDeckHeight", true, CORE_ROOM_MAX_HEIGHT);
+			record.c = serializer.readUint32("cellsWide"); record.d = serializer.readUint32("levelsHigh");
+			record.x = serializer.readFloat("topLevelHeight", true, CORE_ROOM_MAX_HEIGHT);
 			// A hand-authored record may leave the colour out and take the Facade
 			// default, not the Background's.
 			record.f = serializer.readUint32("colour", true,
@@ -1762,8 +1558,6 @@ namespace core
 		if ((record.type == ConstructionType::Ladder || record.type == ConstructionType::SectorLadder
 			|| record.type == ConstructionType::ForceBridge) && serializer.hasField("initiallyBroken"))
 		{
-			if (version < 35) throw SerializationException(
-				"Extensible Broken condition requires World schema version 35 or later");
 			record.initiallyBroken = serializer.readBool("initiallyBroken");
 			if (record.initiallyBroken && !record.p) throw SerializationException(
 				"Only extensible Ladders and Force Bridges may be initially Broken");
@@ -1775,8 +1569,6 @@ namespace core
 		// loads as no variants recorded rather than as a malformed one.
 		if (serializer.hasField("surfaceVariants"))
 		{
-			if (version < 70) throw SerializationException(
-				"Sector surface variants require World schema version 70 or later");
 			if (!constructionTypeCarriesSurfaceVariants(record.type))
 				throw SerializationException(
 					"Sector surface variants are supported only by Sectors that draw a tiled surface");
@@ -1814,11 +1606,7 @@ namespace core
 		// typed.
 		if (serializer.hasField("floorDepth"))
 		{
-			if (version < 72) throw SerializationException(
-				"Sector floor depth requires World schema version 72 or later");
 			auto const depth = serializer.readInt32("floorDepth");
-			if (version < 74 && depth == 0) throw SerializationException(
-				"A zero Sector floor depth requires World schema version 74 or later");
 			record.floorDepth = clampFloorDepth(depth);
 		}
 		return record;
@@ -1832,37 +1620,19 @@ namespace core
 		if (!workData.documentDirectory.empty()) mDocumentDirectory = workData.documentDirectory;
 		serializer.beginMap("world");
 		auto const version = serializer.readUint32("version");
-		// Versions 1 through 6 predate Door opening styles; their records replay
-		// through the owner-sensitive defaults (OpenUp for ordinary and
-		// Shuttle-owned Doors, OpenApart for Lift-owned Doors). Version 9 is the
-		// first to carry Agent groups and the Agent assignments that reference
-		// them; versions 1 through 8 load with neither. Version 10 adds the
-		// optional Agent tag registry reference and Agent tag assignments.
-		// Version 12 adds the optional Agent behaviour registry package
-		// reference; version 13 adds typed per-Agent assignments, version 14
-		// adds composite configuration plus the authored random seed, and version
-		// 15 renames vertical-position fields from Deck to Level, version 17 adds
-		// Marker properties, version 18 adds Interaction aversion, version 19
-		// adds Effort aversion, version 20 adds Risk aversion, version 21
-		// adds Route familiarity, version 22 adds Route persistence, version 23
-		// adds Access permissions, version 24 adds manual Door requirements, and
-		// version 25 adds side-specific ordinary and Bulkhead Door controls, and
-		// version 26 adds Permission sets; version 27 stabilizes extensible controls;
-		// Version 28 stabilizes transport landing controls.
-		// Version 29 adds sampled and individual Route planning times.
-		// Version 30 adds authoring-only Lift destination requirements.
-		// Version 31 adds individual Permission adherence.
-		// Version 32 adds static Room/Corridor passage requirements (#273).
-		if (version < 1 || version > WorldSchemaVersion)
+		// A World document must carry this build's schema version exactly. There is
+		// no backward compatibility: a document from any other version is refused
+		// rather than translated, defaulted, or migrated.
+		if (version != WorldSchemaVersion)
 		{
-			throw SerializationException("Unsupported World serialization version");
+			throw SerializationException(format(
+				"World schema version {} cannot be loaded; this build reads version {} only",
+				version, WorldSchemaVersion));
 		}
 		auto name = serializer.readString("name");
-		auto const randomSeed = version >= 14
-			? serializer.readUint64("randomSeed") : uint64_t{ 0 };
+		auto const randomSeed = serializer.readUint64("randomSeed");
 		auto const cellsWide = serializer.readUint32("cellsWide");
-		auto const levelsHigh = serializer.readUint32(serializer.hasField("levelsHigh")
-			? "levelsHigh" : "decksHigh");
+		auto const levelsHigh = serializer.readUint32("levelsHigh");
 
 		std::shared_ptr<const FurnitureCatalogue> furnitureCatalogue;
 		auto sectorImageSetName = serializer.readString("sectorImageSet", true, "SectorAtlas");
@@ -1876,11 +1646,9 @@ namespace core
 		std::string furnitureResourceName;
 		// Schemas 43-49 were emitted independently by the Furniture and
 		// Chamber/Dumbwaiter branches, so either identity field may be absent.
-		auto nextFurnitureId = version >= 50 || (version >= 43 && serializer.hasField("nextFurnitureId"))
-			? serializer.readUint64("nextFurnitureId") : uint64_t{1};
+		auto nextFurnitureId = serializer.readUint64("nextFurnitureId");
 		if (serializer.hasField("furnitureCatalogue"))
 		{
-			if (version < 43) throw SerializationException("Furniture requires World schema 43 or later");
 			serializer.beginMap("furnitureCatalogue");
 			furnitureResourceName = serializer.hasField("resource")
 				? serializer.readString("resource") : serializer.readString("filename");
@@ -1911,7 +1679,6 @@ namespace core
 		std::map<MarkerId, std::vector<std::string>> markerActions;
 		if (serializer.hasField("actionRegistry"))
 		{
-			if (version < 54) throw SerializationException("Action registries require World schema 54");
 			serializer.beginMap("actionRegistry");
 			actionFilename = serializer.readString("filename");
 			auto uuid = serializer.readString("expectedUuid");
@@ -1929,7 +1696,6 @@ namespace core
 		}
 		if (serializer.hasField("markerActions"))
 		{
-			if (version < 54) throw SerializationException("Marker Actions require World schema 54");
 			serializer.beginArray("markerActions");
 			while (serializer.nextArrayItem())
 			{
@@ -1952,7 +1718,7 @@ namespace core
 		}
 
 		optional<AgentTagRegistryReference> agentTagRegistryReference;
-		if (version >= 10 && serializer.hasField("agentTagRegistry"))
+		if (serializer.hasField("agentTagRegistry"))
 		{
 			serializer.beginMap("agentTagRegistry");
 			auto resourceName = serializer.hasField("resource")
@@ -1977,7 +1743,7 @@ namespace core
 		}
 
 		optional<AgentBehaviourRegistryReference> agentBehaviourRegistryReference;
-		if (version >= 12 && serializer.hasField("agentBehaviourRegistry"))
+		if (serializer.hasField("agentBehaviourRegistry"))
 		{
 			serializer.beginMap("agentBehaviourRegistry");
 			auto resourceName = serializer.hasField("resource")
@@ -2047,23 +1813,20 @@ namespace core
 			// a document that says one thing in `layerCount` and another in the
 			// table contradicts itself, and which Layer list wins would otherwise
 			// come down to read order.
-			if (version >= 71)
+			if (!serializer.hasField("layerCount"))
 			{
-				if (!serializer.hasField("layerCount"))
-				{
-					throw SerializationException("The layers array requires a layerCount of the same length");
-				}
-				auto const declared = serializer.readUint32("layerCount");
-				if (declared != layerCount)
-				{
-					throw SerializationException(format(
-						"The layers array holds {} Layers but layerCount declares {}", layerCount, declared));
-				}
+				throw SerializationException("The layers array requires a layerCount of the same length");
 			}
-		}
+			auto const declared = serializer.readUint32("layerCount");
+			if (declared != layerCount)
+			{
+				throw SerializationException(format(
+					"The layers array holds {} Layers but layerCount declares {}", layerCount, declared));
+			}
+	}
 		else
 		{
-			layerCount = serializer.readUint32(version >= 71 ? "layerCount" : "layers", true, 2);
+			layerCount = serializer.readUint32("layerCount", true, 2);
 		}
 		if (layerCount < 2 || layerCount > CORE_MAX_LAYERS)
 		{
@@ -2146,8 +1909,6 @@ namespace core
 		map<SectorType, int32_t> sectorTypeFloorDepths;
 		if (serializer.hasField("sectorTypeFloorDepths"))
 		{
-			if (version < 73) throw SerializationException(
-				"Sector type floor depth requires World schema version 73 or later");
 			serializer.beginArray("sectorTypeFloorDepths");
 			while (serializer.nextArrayItem())
 			{
@@ -2200,8 +1961,6 @@ namespace core
 		std::optional<int32_t> corridorFloorDepth;
 		if (serializer.hasField("corridorFloorDepth"))
 		{
-			if (version < 75) throw SerializationException(
-				"Corridor floor depth requires World schema version 75 or later");
 			// Clamped to the same band every other floor depth read applies
 			// (#1111), with the same reason one rung wider: this one number
 			// moves every Corridor in the World, so a hand-typed 9000 here
@@ -2217,7 +1976,7 @@ namespace core
 		while (serializer.nextArrayItem())
 		{
 			serializer.beginMap("");
-			auto record = deserializeConstructionRecord(serializer, version);
+			auto record = deserializeConstructionRecord(serializer);
 			serializer.endMap();
 			records.push_back(std::move(record));
 		}
@@ -2226,57 +1985,42 @@ namespace core
 		if (!normalizeRoomLadderRecords(records, ladderDiagnostic))
 			throw SerializationException(ladderDiagnostic);
 
-		// Version 11 carries identity on every Marker-producing and Marker-removal
-		// record. Older documents are migrated in serialized order: that order is
-		// stable, so the same input always receives the same IDs and names.
+		// Every Marker-producing and Marker-removal record carries its identity as
+		// written; the reader only validates the set of IDs and live names.
 		uint64_t highestMarkerId = 0;
-		if (version <= 10)
+		set<MarkerId> issued;
+		map<MarkerId, string> live;
+		set<string> liveNames;
+		for (auto const& record : records)
 		{
-			uint64_t next = 1;
-			for (auto& record : records)
-				if (record.type == ConstructionType::Marker)
-				{
-					record.markerId = MarkerId{ next };
-					record.name = format("Marker {}", next);
-					highestMarkerId = next++;
-				}
-		}
-		else
-		{
-			set<MarkerId> issued;
-			map<MarkerId, string> live;
-			set<string> liveNames;
-			for (auto const& record : records)
+			auto addMarker = [&](MarkerId id, string const& markerName)
 			{
-				auto addMarker = [&](MarkerId id, string const& markerName)
-				{
-					if (!id)
-						throw SerializationException("Serialized Marker ID cannot be zero");
-					if (!issued.insert(id).second)
-						throw SerializationException("Serialized Marker IDs must be unique");
-					auto const trimmed = Marker::trimName(markerName);
-					string reason;
-					if (trimmed != markerName || !Marker::nameIsValid(trimmed, &reason))
-						throw SerializationException("Serialized Marker name is invalid: "
-							+ (trimmed != markerName ? string("it must be trimmed") : reason));
-					if (!liveNames.insert(trimmed).second)
-						throw SerializationException("Serialized live Marker names must be unique");
-					live.emplace(id, trimmed);
-					highestMarkerId = max(highestMarkerId, id.value);
-				};
-				if (record.type == ConstructionType::Marker) addMarker(record.markerId, record.name);
-				else if (record.type == ConstructionType::Furniture)
-					for (auto const& point : record.furnitureDestinations) addMarker(point.marker, point.name);
-				else if (record.type == ConstructionType::RemoveMarker)
-				{
-					if (!record.markerId)
-						throw SerializationException("Serialized removed Marker ID cannot be zero");
-					auto found = live.find(record.markerId);
-					if (found == live.end())
-						throw SerializationException("Serialized Marker removal has a dangling identity");
-					liveNames.erase(found->second);
-					live.erase(found);
-				}
+				if (!id)
+					throw SerializationException("Serialized Marker ID cannot be zero");
+				if (!issued.insert(id).second)
+					throw SerializationException("Serialized Marker IDs must be unique");
+				auto const trimmed = Marker::trimName(markerName);
+				string reason;
+				if (trimmed != markerName || !Marker::nameIsValid(trimmed, &reason))
+					throw SerializationException("Serialized Marker name is invalid: "
+						+ (trimmed != markerName ? string("it must be trimmed") : reason));
+				if (!liveNames.insert(trimmed).second)
+					throw SerializationException("Serialized live Marker names must be unique");
+				live.emplace(id, trimmed);
+				highestMarkerId = max(highestMarkerId, id.value);
+			};
+			if (record.type == ConstructionType::Marker) addMarker(record.markerId, record.name);
+			else if (record.type == ConstructionType::Furniture)
+				for (auto const& point : record.furnitureDestinations) addMarker(point.marker, point.name);
+			else if (record.type == ConstructionType::RemoveMarker)
+			{
+				if (!record.markerId)
+					throw SerializationException("Serialized removed Marker ID cannot be zero");
+				auto found = live.find(record.markerId);
+				if (found == live.end())
+					throw SerializationException("Serialized Marker removal has a dangling identity");
+				liveNames.erase(found->second);
+				live.erase(found);
 			}
 		}
 
@@ -2296,18 +2040,14 @@ namespace core
 		for (auto const& record : records)
 			if (record.type == ConstructionType::Dumbwaiter)
 				highestDumbwaiterId = std::max(highestDumbwaiterId, record.dumbwaiterId.value);
-		auto nextDumbwaiterId = version >= 50 || (version >= 47 && serializer.hasField("nextDumbwaiterId"))
-			? serializer.readUint64("nextDumbwaiterId") : uint64_t{1};
+		auto nextDumbwaiterId = serializer.readUint64("nextDumbwaiterId");
 		if (nextDumbwaiterId == 0 || nextDumbwaiterId <= highestDumbwaiterId)
 			throw SerializationException("Invalid next Dumbwaiter identity");
 		uint64_t nextMarkerId = highestMarkerId == numeric_limits<uint64_t>::max()
 			? 0 : highestMarkerId + 1;
-		if (version >= 11)
-		{
-			nextMarkerId = serializer.readUint64("nextMarkerId");
-			if (nextMarkerId != 0 && nextMarkerId <= highestMarkerId)
-				throw SerializationException("Serialized next Marker ID does not follow issued Marker IDs");
-		}
+		nextMarkerId = serializer.readUint64("nextMarkerId");
+		if (nextMarkerId != 0 && nextMarkerId <= highestMarkerId)
+			throw SerializationException("Serialized next Marker ID does not follow issued Marker IDs");
 
 		// Reconcile only after validating all saved identities and the allocation
 		// high-water mark. Removed identities remain retired, even when a key is
@@ -2376,7 +2116,7 @@ namespace core
 		// above has touched the live World, and nothing below runs.
 		std::vector<std::pair<AgentGroupId, std::string>> agentGroups;
 		uint64_t highestAgentGroupId{ 0 };
-		if (version >= 9 && serializer.hasField("agentGroups"))
+		if (serializer.hasField("agentGroups"))
 		{
 			set<AgentGroupId> seenIds;
 			set<string> seenNames;
@@ -2420,7 +2160,7 @@ namespace core
 		// through is an ID that has already been issued: the whole point of the
 		// mark is that the sequence does not run backwards (#123).
 		uint64_t nextAgentGroupId{ 1 };
-		if (version >= 9 && serializer.hasField("nextAgentGroupId"))
+		if (serializer.hasField("nextAgentGroupId"))
 		{
 			nextAgentGroupId = serializer.readUint64("nextAgentGroupId");
 			if (nextAgentGroupId != 0 && nextAgentGroupId <= highestAgentGroupId)
@@ -2441,7 +2181,7 @@ namespace core
 		}
 
 		array<unique_ptr<AccessPermission>, AccessPermission::Capacity> accessPermissions{};
-		if (version >= 23 && serializer.hasField("accessPermissions"))
+		if (serializer.hasField("accessPermissions"))
 		{
 			set<string> names;
 			serializer.beginArray("accessPermissions");
@@ -2488,7 +2228,7 @@ namespace core
 
 		EntityRegistry<PermissionSetId, PermissionSet> permissionSets;
 		uint64_t highestPermissionSetId = 0;
-		if (version >= 26 && serializer.hasField("permissionSets"))
+		if (serializer.hasField("permissionSets"))
 		{
 			set<string> names;
 			serializer.beginArray("permissionSets");
@@ -2515,7 +2255,7 @@ namespace core
 		}
 		uint64_t nextPermissionSetId = highestPermissionSetId == numeric_limits<uint64_t>::max()
 			? 0 : highestPermissionSetId + 1;
-		if (version >= 26 && serializer.hasField("nextPermissionSetId"))
+		if (serializer.hasField("nextPermissionSetId"))
 			nextPermissionSetId = serializer.readUint64("nextPermissionSetId");
 		if (!permissionSets.restoreNextId(nextPermissionSetId))
 			throw SerializationException("Serialized next Permission set ID is invalid");
@@ -2617,7 +2357,7 @@ namespace core
 		}
 
 		map<AgentId, bitset<256>> serializedGrants;
-		if (version >= 23 && serializer.hasField("accessPermissionGrants"))
+		if (serializer.hasField("accessPermissionGrants"))
 		{
 			serializer.beginArray("accessPermissionGrants");
 			while (serializer.nextArrayItem())
@@ -2633,7 +2373,7 @@ namespace core
 			serializer.endArray();
 		}
 		map<AgentId, set<PermissionSetId>> serializedPermissionSetAssignments;
-		if (version >= 26 && serializer.hasField("agentPermissionSetAssignments"))
+		if (serializer.hasField("agentPermissionSetAssignments"))
 		{
 			serializer.beginArray("agentPermissionSetAssignments");
 			while (serializer.nextArrayItem())
@@ -2684,7 +2424,7 @@ namespace core
 		}
 
 		map<InteractionPointId, bitset<256>> serializedRequirements;
-		if (version >= 23 && serializer.hasField("interactionPermissionRequirements"))
+		if (serializer.hasField("interactionPermissionRequirements"))
 		{
 			serializer.beginArray("interactionPermissionRequirements");
 			while (serializer.nextArrayItem())
@@ -2753,9 +2493,6 @@ namespace core
 					throw SerializationException(format(
 						"Serialized Access permission requirement has invalid or ineligible Interaction point {}",
 						pointId.value));
-				if (version < 41 && any_of(point->mBindings.begin(), point->mBindings.end(), [](auto const& binding)
-					{ return binding.command.type == DeviceCommandType::RequestAirlock; }))
-					throw SerializationException("Airlock control requirements require World schema version 41 or later");
 				// Compatibility is a document-boundary migration, not a second
 				// placement or permission policy. Use the same owner/role authoring
 				// seam for old handle-only requirements (including pre-25 Doors).
@@ -2911,10 +2648,8 @@ namespace core
 			}
 			serializer.beginMap("agent");
 			auto const type = serializer.readString("type", true, "Human");
-			auto const typeId = version >= 61
-				? serializer.readString("typeId", true, type) : type;
-			auto const typeResource = version >= 61
-				? serializer.readString("resource", true, "") : std::string{};
+			auto const typeId = serializer.readString("typeId", true, type);
+			auto const typeResource = serializer.readString("resource", true, "");
 			serializer.endMap();
 			auto const resource = typeResource.empty() && typeId == "Human"
 				? std::string("human.agent.lua") : typeResource;
@@ -2939,10 +2674,7 @@ namespace core
 			auto const sectorIndex = serializer.readUint32("sector");
 			auto const localX = serializer.readFloat("localX");
 			auto const localY = serializer.readFloat("localY");
-			if (version < 46 && serializer.hasField("localDepth"))
-				throw SerializationException("Agent Local depth requires World schema 46 or later");
-			agent->mLocalDepth = agent->mResetLocalDepth = version >= 46
-				? serializer.readInt32("localDepth", true, 0) : 0;
+			agent->mLocalDepth = agent->mResetLocalDepth = serializer.readInt32("localDepth", true, 0);
 			if (agent->mLocalDepth < 0)
 				throw SerializationException("Agent Local depth must be non-negative");
 			optional<uint32_t> destinationSectorIndex;
@@ -2959,7 +2691,6 @@ namespace core
 				agent->mResetAction = serializer.readString("action", true, std::string(IdleAction));
 				if (serializer.hasField("destinationMarker"))
 				{
-					if (version < 47) throw SerializationException("Path Marker identity requires World schema 47 or later");
 					agent->mResetDestinationMarker = MarkerId{ serializer.readUint64("destinationMarker") };
 					if (!agent->mResetDestinationMarker)
 						throw SerializationException("Path destination Marker identity cannot be zero");
@@ -3025,9 +2756,6 @@ namespace core
 				};
 				for (auto const& [field, value] : agent->getBehaviourAssignment()->configuration)
 					checkReference(value, field);
-				if (version < 13)
-					throw SerializationException(
-						"Agent behaviour assignments require World serialization version 13");
 				if (agent->isPlayerControlled())
 				{
 					auto const& assignment = *agent->getBehaviourAssignment();

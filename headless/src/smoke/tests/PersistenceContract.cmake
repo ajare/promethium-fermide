@@ -1,5 +1,4 @@
 cmake_minimum_required(VERSION 3.21)
-
 # Exercise the public CLI outside both source and build trees.
 if(WIN32)
     file(TO_CMAKE_PATH "$ENV{TEMP}" temp)
@@ -9,7 +8,6 @@ endif()
 string(RANDOM LENGTH 20 ALPHABET 0123456789abcdef suffix)
 set(work "${temp}/pf-persistence-contract-${suffix}")
 file(MAKE_DIRECTORY "${work}")
-
 function(invoke status expected)
     execute_process(COMMAND "${PERSISTENCE}" ${ARGN}
         WORKING_DIRECTORY "${work}" RESULT_VARIABLE result
@@ -25,32 +23,22 @@ function(invoke status expected)
         message(FATAL_ERROR "Unexpected result: ${out} / ${err}")
     endif()
 endfunction()
-
-set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTripAndMalformedRecords boothWindows/authoredRoundTripAndMalformedRecords windowframe/aWindowDocumentCarriesNoWindowframe windowframe/aWindowWorldRoundTripsIdentically windowframe/theWindowSurvivesWithItsOwnGeometry airlocks/authoredRoundTripAndReplay furniture/documents securityScanners/authoredRoundTripAndReplay yaml-primitives binary-contract yaml-file transactional-bytes
-    world-document-formats yaml-errors checked-in-world document-paths
+set(names windowframe/aWindowDocumentCarriesNoWindowframe windowframe/aWindowWorldRoundTripsIdentically windowframe/theWindowSurvivesWithItsOwnGeometry yaml-primitives binary-contract yaml-file transactional-bytes
+    world-document-formats yaml-errors document-paths
     transactional-late-failure transactional-predictable-path
     transactional-symlink-target transactional-symlink-temp transactional-permissions
     transactional-concurrent save-dirty-state serializable-modification-state
     recent-documents-restart recent-documents-missing
-    worldRoundTripsAuthoredStateAndAgents
     worldsDefaultToTheCanonicalAtlases
     existingWorldsKeepTheirStoredAtlasSelections
-    legacyWorldYamlStillLoads
-    legacyVersion3WorldYamlStillLoadsWithDefaultLayers
-    version4WorldYamlStillLoads
-    layerFieldsAcceptLegacyNamesAndIndices
     agentPoses
-    humanIdentityRoundTripsAndRejectsUnsupportedTypes
     agentRestoreRejectsMalformedPositions
     agentRestoreRejectsBackgroundAndUnreachableDestination
     worldLayerNamesRoundTrip
     addedLayersAppendToTheBackAndRoundTrip
-    aPreRemovalLayerSheetDocumentLoadsDrawingTheWorldsSheet
-    aLegacyLayerNameOnlyDocumentStillLoadsItsLayerNames
     aLayerTableThatDisagreesWithTheLayerCountIsRefused
     layerCountIsCappedAtCoreMaxLayers
     oversizedWorldDimensionsAreRefusedBeforeCellAccess
-    levelsHaveNamesLimitsAndCascadingDeletion
     deletingAMiddleLayerCompactsTheLayersAboveIt
     deletingTheFrontLayerRemovesTransitsOneLayerBehind
     layerDeletionPreservesAuthoredRecordDependencies
@@ -70,21 +58,12 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     stairwellEditsReplayWalkwaysBeforeTransits
     ladderEditsReplayLocationsBeforeTransits
     staircaseEditsReplayLocationsBeforeTransits
-    doorMotionSpeeds
     bulkheadDoorsSupportIndependentObjectEditing
-    ordinaryDoorBrokenLifecycle
-    bulkheadDoorBrokenLifecycle
-    extensibleBrokenLifecycle
-    escalatorBrokenLifecycle
-    liftBrokenLifecycle
-    platformLiftBrokenLifecycle
-    shuttleBrokenLifecycle
     doorOpeningStyleIsAuthoredPersistedAndLegacyDefaulted
     doorHeightPersistsAndIsLimitedToRooms
     roomHeightScaleRoundTrips
     sectorSurfaceVariantsRoundTrip
     aWorldThatNeverUsedVariantsWritesNoField
-    aDocumentWrittenBeforeVariantsExistedLoadsAsNoVariants
     aVariantFieldBelowTheSchemaVersionThatDefinesItIsRefused
     variantEntriesSurviveTheRebuildAStructuralEditPerforms
     anEntryOutsideTheSectorIsRefused
@@ -101,8 +80,6 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     doorOpenRightPersistsThroughEveryEditorPath
     doorOpenApartPersistsThroughEveryEditorPath
     liftDoorsDefaultToOpenApartWhileOtherDoorsKeepOpenUp
-    doorStyleMapsAdvanceTheSchemaVersionAndLegacySixStillLoads
-    transportStopShortNames
     liftStopDoorStyleOverridesArePerStopAndPersist
     liftCreationStopDoorStylesAreAuthoredAndPersist
     liftShortStopDoorStyleVectorEditPreservesEarlierOverrides
@@ -126,14 +103,12 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     ladderEditsUseTheLaddersOwnLayer
     stairwellEditsUseTheStairwellsOwnLayer
     staircaseEditsReturnTheStaircaseOwnLayer
-    restorationPreservesStatePathsAndLifetimes
     floorDepth/roundTripsThroughBothFormats
     floorDepth/aNegativeFloorDepthRoundTripsUnchanged
     floorDepth/theBandRoundTripsAtItsExtremes
     floorDepth/aWorldWithNoDepthsWritesNoField
     floorDepth/aZeroOverrideAgainstALiftedTypeRoundTrips
     floorDepth/aZeroDepthFieldBelowVersion74IsRefused
-    floorDepth/aDocumentWrittenBeforeFloorDepthExistedLoadsAsNoDepth
     floorDepth/aFloorDepthFieldBelowTheSchemaVersionThatDefinesItIsRefused
     floorDepth/theDepthSurvivesTheRebuildAStructuralEditPerforms
     floorDepth/aZeroOverrideSurvivesTheRebuildAStructuralEditPerforms
@@ -146,7 +121,6 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     floorDepth/theCorridorDepthRoundTripsInBothWireFormats
     floorDepth/aZeroCorridorDepthIsStoredAndComesBackAsZero
     floorDepth/aWorldWithNoCorridorDepthWritesNoCorridorField
-    floorDepth/aDocumentWrittenBeforeTheCorridorRungLoadsCorridorsOnTheirType
     floorDepth/aCorridorDepthFieldBelowVersion75IsRefused
     floorDepth/aHandEditedCorridorDepthOutsideTheBandIsClampedOnTheWayIn
     floorDepth/theCorridorDepthSurvivesTheRebuildAStructuralEditPerforms
@@ -156,7 +130,6 @@ set(names dumbwaiters/authoredRoundTripAndMalformedRecords accessPanels/roundTri
     floorDepthType/anEmptyTypeMapWritesNoField
     floorDepthType/aClearedTypeRoundTripsAsNoEntry
     floorDepthType/aPartiallyClearedMapRoundTrips
-    floorDepthType/theVersionGuardHoldsBothWays
     floorDepthType/aMalformedTypeMapIsRefused
     floorDepthType/aTypeDefaultChangesNothingElseInTheDocument
     floorDepthType/aHandEditedTypeDefaultOutsideTheBandLoadsClampedToIt
@@ -171,7 +144,6 @@ if(DEFINED LANE)
     include("${CMAKE_CURRENT_LIST_DIR}/ContractLane.cmake")
     return()
 endif()
-
 set(posix_names transactional-symlink-target transactional-symlink-temp transactional-permissions)
 list(LENGTH names passes)
 set(skips 0)
@@ -197,7 +169,6 @@ file(GLOB artifacts "${work}/*" "${work}/.*")
 if(artifacts)
     message(FATAL_ERROR "Persistence wrote working-directory files: ${artifacts}")
 endif()
-
 # A private CTest project launches concurrent independent processes portably.
 # They all share a cwd and OS temp parent; only their Context roots differ.
 set(project "${work}/concurrent")

@@ -41,7 +41,6 @@ set(agent_checks
     agentGroupNamesAreTrimmedValidatedAndCaseSensitive
     renamingAnAgentGroupKeepsItsPlaceAndFailsAtomically
     agentGroupsRoundTripThroughSaveAndLoad
-    preVersionNineDocumentsLoadWithNoAgentGroups
     aVersionEightReaderRefusesVersionNineRatherThanDroppingGroups
     malformedAgentGroupInputRefusesTheFileWithoutPartialState
     everyAgentStartsWithNoAgentGroup
@@ -111,7 +110,6 @@ set(agent_checks
     heightRangesAreBoundedRevisionedAndPersisted
     heightAssignmentPersistenceAndConflictsMatchOtherProperties
     facadeTallDoorClearanceMatchesTheRoomRule
-    individualPropertiesOverrideTagPropertiesAndPersist
     agentTypesArmsDeclarations
     agentTypesArmsPhysicalOperations
     agentTypesArmsManualDoor
@@ -179,9 +177,7 @@ set(agent_checks
     agentTypesNoneSharedAirlock
     agentTypesNoneLifetimes
     agentTypesNoneSharedJourneys
-    remoteMixedWorld
     remoteMixedControls
-    remoteMixedCosts
     queuedPressHoldsForExactlyThePressInterval
     queuedPressDeviceTravelDoesNotHold
     queuedPressSharedOperationRelease

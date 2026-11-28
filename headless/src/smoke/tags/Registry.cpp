@@ -302,11 +302,6 @@ namespace
 
 void tag_smoke::registerRegistry(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({ "olderWorldWithoutReferenceStillLoads",
-		[](smoke::Context const&)
-		{
-			olderWorldWithoutReferenceStillLoads();
-		} });
 	checks.push_back({ "canonicalFilesShareOneInstanceAndDirectoriesRemainDistinct",
 		[](smoke::Context const& context)
 		{

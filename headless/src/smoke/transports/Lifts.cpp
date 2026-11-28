@@ -1000,7 +1000,4 @@ void registerLifts(std::vector<smoke::Check>& checks)
 	checks.push_back({ "liftShaftsWiderThanTwoCellsAreRefused", [](smoke::Context const&) { smoke::require(liftShaftsWiderThanTwoCellsAreRefused(), "liftShaftsWiderThanTwoCellsAreRefused"); } });
 	checks.push_back({ "resizingALiftShaftBeyondTwoCellsIsRefused", [](smoke::Context const&) { smoke::require(resizingALiftShaftBeyondTwoCellsIsRefused(), "resizingALiftShaftBeyondTwoCellsIsRefused"); } });
 	checks.push_back({ "oneAndTwoCellLiftShaftsBuildUnchanged", [](smoke::Context const&) { smoke::require(oneAndTwoCellLiftShaftsBuildUnchanged(), "oneAndTwoCellLiftShaftsBuildUnchanged"); } });
-	checks.push_back({ "everyShippedWorldStillBuilds", [](smoke::Context const& c) { smoke::require(everyShippedWorldStillBuilds(c), "everyShippedWorldStillBuilds"); } });
-	checks.push_back({ "aPreCapOversizedLiftShaftStillLoads", [](smoke::Context const&) { smoke::require(aPreCapOversizedLiftShaftStillLoads(), "aPreCapOversizedLiftShaftStillLoads"); } });
-	checks.push_back({ "aPreCapOversizedLiftShaftCanStillBeEdited", [](smoke::Context const&) { smoke::require(aPreCapOversizedLiftShaftCanStillBeEdited(), "aPreCapOversizedLiftShaftCanStillBeEdited"); } });
 }

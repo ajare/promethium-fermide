@@ -301,7 +301,8 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:pf-metrics-server>"
         "$<TARGET_FILE:pf-lift-repro>"
         "$<TARGET_FILE:pf-pause-position-repro>"
-        "${PF_REPO_ROOT}/resources/test-worlds/lift-test-1.world.yaml")
+        "${PF_REPO_ROOT}/tests/world-fixtures/lift-tool-fixture.world.yaml"
+        "${PF_REPO_ROOT}/resources/test-worlds/test.tags.yaml")
     add_test(NAME headless-tools-contract COMMAND ${PF_TOOLS_CONTRACT_COMMAND})
     add_test(NAME headless-tools-cli-contract COMMAND ${PF_TOOLS_CONTRACT_COMMAND} --cli)
     set_tests_properties(headless-tools-cli-contract PROPERTIES

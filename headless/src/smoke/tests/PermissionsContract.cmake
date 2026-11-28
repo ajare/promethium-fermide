@@ -32,8 +32,6 @@ function(invoke status expected)
 endfunction()
 
 set(core_names
-    locationAuthoringRoom
-    locationAuthoringCorridor
     locationRoutingRoom
     locationRoutingCorridor
     locationAlternativeRoom
@@ -42,8 +40,6 @@ set(core_names
     locationBoundaryCorridor
     locationLifecycleRoom
     locationLifecycleCorridor
-    locationLifecycleMalformedRoom
-    locationLifecycleMalformedCorridor
     locationLossesRoom
     locationGainsRoom
     locationRequirementChangesRoom

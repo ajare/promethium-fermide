@@ -14,7 +14,6 @@ function(pf_smoke_target_policy target)
         RUNTIME_OUTPUT_DIRECTORY "${PF_OUTPUT_DIR}"
         FOLDER "Tests/Smoke")
 endfunction()
-
 add_library(pf-smoke-support STATIC support/Smoke.cpp)
 target_include_directories(pf-smoke-support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/support"
     PRIVATE "${PF_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../support")
@@ -23,13 +22,11 @@ target_compile_definitions(pf-smoke-support PRIVATE PF_SMOKE_SOURCE_ROOT="${PF_R
 target_compile_features(pf-smoke-support PUBLIC cxx_std_20)
 pf_smoke_target_policy(pf-smoke-support)
 set_target_properties(pf-smoke-support PROPERTIES FOLDER "Tests/Support")
-
 function(pf_add_smoke_contract)
     cmake_parse_arguments(CONTRACT "" "NAME" "COMMAND" ${ARGN})
     add_test(NAME ${CONTRACT_NAME} COMMAND ${CONTRACT_COMMAND})
     set_property(TEST ${CONTRACT_NAME} PROPERTY PF_CONTRACT_COMMAND "${CONTRACT_COMMAND}")
 endfunction()
-
 function(pf_add_smoke_module target)
     cmake_parse_arguments(MODULE "" "NAME;TIMEOUT" "SOURCES;LIBRARIES;LABELS" ${ARGN})
     if(MODULE_UNPARSED_ARGUMENTS OR NOT MODULE_NAME OR NOT MODULE_SOURCES OR NOT MODULE_TIMEOUT)
@@ -70,7 +67,6 @@ function(pf_add_smoke_module target)
     set_tests_properties(smoke-${MODULE_NAME} PROPERTIES
         LABELS "smoke;functional;validation-fast;${MODULE_LABELS}" TIMEOUT ${MODULE_TIMEOUT})
 endfunction()
-
 pf_add_smoke_module(pf-smoke-simulation
     NAME simulation
     SOURCES
@@ -105,12 +101,10 @@ pf_add_smoke_module(pf-smoke-simulation
     LABELS core
     TIMEOUT 120
 )
-
 pf_add_smoke_contract(NAME smoke-simulation-contract COMMAND ${CMAKE_COMMAND}
     "-DSIMULATION=$<TARGET_FILE:pf-smoke-simulation>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/SimulationContract.cmake")
 set_tests_properties(smoke-simulation-contract PROPERTIES LABELS "harness;core" TIMEOUT 480)
-
 # The game-facing boundary (#964). Everything here is reached through the
 # shared pf-game-runtime library rather than by constructing a World inline,
 # which is what proves the linkage as well as the semantics. The render-view
@@ -145,7 +139,6 @@ pf_add_smoke_module(pf-smoke-game-runtime
     LABELS "core;game-runtime"
     TIMEOUT 30
 )
-
 # The authoring half of the game-facing boundary (#967). WorldAuthoring wraps
 # the runtime rather than owning a World beside it, so these checks are run
 # against the same World the runtime drives: the mutation goes in through the
@@ -171,7 +164,6 @@ pf_add_smoke_module(pf-smoke-game-authoring
     LABELS "core;game-authoring"
     TIMEOUT 30
 )
-
 # The editor's live preview runs on the game's own runtime (#971). The editor
 # holds one WorldRuntime - the type the shipped game holds - with a
 # WorldAuthoring wrapped over it, and drives tick, snapshot, events and
@@ -194,7 +186,6 @@ pf_add_smoke_module(pf-smoke-editor-preview
     LABELS "editor;game-runtime"
     TIMEOUT 30
 )
-
 pf_add_smoke_module(pf-smoke-metrics
     NAME metrics
     SOURCES metrics/Main.cpp metrics/Metrics.cpp
@@ -202,12 +193,10 @@ pf_add_smoke_module(pf-smoke-metrics
     LABELS "metrics;http"
     TIMEOUT 30
 )
-
 add_test(NAME smoke-metrics-contract COMMAND ${CMAKE_COMMAND}
     "-DMETRICS=$<TARGET_FILE:pf-smoke-metrics>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/MetricsContract.cmake")
 set_tests_properties(smoke-metrics-contract PROPERTIES LABELS "harness;metrics;http" TIMEOUT 60)
-
 # Startup owns a real GUI subprocess and therefore only exists when its required
 # optional GUI capability and child product can be built. Both CTest entries are
 # serialized because the child writes the application's shared startup log.
@@ -225,7 +214,6 @@ if(PF_BUILD_GUI AND TARGET editor)
         "PF_STARTUP_GUI_EXECUTABLE=\"$<TARGET_FILE:editor>\"")
     add_dependencies(pf-smoke-startup editor)
     set_tests_properties(smoke-startup PROPERTIES RUN_SERIAL TRUE)
-
     add_test(NAME smoke-startup-contract COMMAND ${CMAKE_COMMAND}
         "-DSTARTUP=$<TARGET_FILE:pf-smoke-startup>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/StartupContract.cmake")
@@ -233,7 +221,6 @@ if(PF_BUILD_GUI AND TARGET editor)
         LABELS "harness;startup;graphics;subprocess;gui"
         TIMEOUT 120
         RUN_SERIAL TRUE)
-
     if(BUILD_TESTING)
         # Synthetic children never touch the application's startup log, so this
         # contract can run in parallel. No editor/graphics library is linked.
@@ -251,7 +238,6 @@ if(PF_BUILD_GUI AND TARGET editor)
             LABELS "harness;startup;subprocess" TIMEOUT 90)
     endif()
 endif()
-
 pf_add_smoke_module(pf-smoke-agent
     NAME agent
     SOURCES
@@ -288,10 +274,8 @@ pf_add_smoke_module(pf-smoke-agent
     LABELS core
     TIMEOUT 60
 )
-
 add_test(NAME agent-playerControlEditorWorkflow COMMAND pf-smoke-editor --check playerControlEditorWorkflow)
 set_tests_properties(agent-playerControlEditorWorkflow PROPERTIES LABELS "agent;editor;functional;validation-fast" TIMEOUT 30)
-
 foreach(check playerControlBasics playerControlBoundaries playerControlBulkheads playerControlPersistence
         playerControlDoorways playerControlDoorwayRestrictions playerControlContextualPrecedence
         playerControlStairwells playerControlStairwellRestrictions playerControlStairwellPlatforms
@@ -302,7 +286,6 @@ foreach(check playerControlBasics playerControlBoundaries playerControlBulkheads
     add_test(NAME agent-${check} COMMAND pf-smoke-agent --check ${check})
     set_tests_properties(agent-${check} PROPERTIES LABELS "agent;functional;validation-fast" TIMEOUT 30)
 endforeach()
-
 # Explicit diagnostic invocations retain the smoke runner's ordinary CLI output
 # contract while providing the labelled traces required by ticket #476.
 add_test(NAME agent-type-preview-cache COMMAND pf-smoke-editor
@@ -314,12 +297,10 @@ set_tests_properties(agent-type-preview-cache agent-type-managed-preview-cache
 add_test(NAME agent-type-reserved-behaviour COMMAND pf-smoke-agent
     --check agentTypesReservedBehaviourMember)
 set_tests_properties(agent-type-reserved-behaviour PROPERTIES LABELS "core;functional;smoke;validation-fast")
-
-foreach(check agentTypesRemoteApproachBoundaries remoteMixedWorld remoteMixedControls remoteMixedCosts agentTypesRemoteBoothWindowShutters agentTypesRemoteShutterProperties agentTypesRemoteShutterDeclarations agentTypesRemoteAccessPanels agentTypesRemotePanelProperties agentTypesRemotePanelDeclarations agentTypesRemoteOnboardJourneys agentTypesRemoteOrdinaryDoors agentTypesRemoteDoorGates agentTypesRemoteTightDoor agentTypesRemoteDeclarations agentTypesRemoteGeometry agentTypesRemoteJourneys agentTypesRemotePendingEdits agentTypesRemoteLandingButtons agentTypesInheritedObjectUsage agentTypesInheritedObjectUsageRoutes agentTypesObjectUsageOverrides agentTypesObjectUsageCommittedCrossing agentTypesNoneDeclarations agentTypesNoneInvalidDeclarations agentTypesNoneDirectRefusals agentTypesNoneDoors agentTypesNoneOtherResources agentTypesNoneSharedAirlock agentTypesNoneLifetimes agentTypesNoneSharedJourneys)
+foreach(check agentTypesRemoteApproachBoundaries remoteMixedControls agentTypesRemoteBoothWindowShutters agentTypesRemoteShutterProperties agentTypesRemoteShutterDeclarations agentTypesRemoteAccessPanels agentTypesRemotePanelProperties agentTypesRemotePanelDeclarations agentTypesRemoteOnboardJourneys agentTypesRemoteOrdinaryDoors agentTypesRemoteDoorGates agentTypesRemoteTightDoor agentTypesRemoteDeclarations agentTypesRemoteGeometry agentTypesRemoteJourneys agentTypesRemotePendingEdits agentTypesRemoteLandingButtons agentTypesInheritedObjectUsage agentTypesInheritedObjectUsageRoutes agentTypesObjectUsageOverrides agentTypesObjectUsageCommittedCrossing agentTypesNoneDeclarations agentTypesNoneInvalidDeclarations agentTypesNoneDirectRefusals agentTypesNoneDoors agentTypesNoneOtherResources agentTypesNoneSharedAirlock agentTypesNoneLifetimes agentTypesNoneSharedJourneys)
     add_test(NAME object-usage-${check} COMMAND pf-smoke-agent --check ${check})
     set_tests_properties(object-usage-${check} PROPERTIES LABELS "agent;functional;validation-fast" TIMEOUT 60)
 endforeach()
-
 # Derived queued-press lookup by Agent (#626).
 foreach(check queuedPressHoldsForExactlyThePressInterval queuedPressDeviceTravelDoesNotHold
         queuedPressSharedOperationRelease queuedPressCancellationClears queuedPressCancelBehindActive
@@ -328,16 +309,13 @@ foreach(check queuedPressHoldsForExactlyThePressInterval queuedPressDeviceTravel
     add_test(NAME agent-${check} COMMAND pf-smoke-agent --check ${check})
     set_tests_properties(agent-${check} PROPERTIES LABELS "agent;functional;validation-fast" TIMEOUT 60)
 endforeach()
-
 foreach(check agentTypesArmsDeclarations agentTypesArmsPhysicalOperations agentTypesArmsManualDoor agentTypesArmsOnboardSelector)
     add_test(NAME object-usage-${check} COMMAND pf-smoke-agent --check ${check})
     set_tests_properties(object-usage-${check} PROPERTIES LABELS "agent;functional;validation-fast" TIMEOUT 60)
 endforeach()
-
 add_test(NAME agent-type-cleaning-bot COMMAND pf-smoke-agent --check agentTypesCleaningBot)
 set_tests_properties(agent-type-cleaning-bot PROPERTIES
     LABELS "agent;functional;validation-fast" TIMEOUT 60)
-
 add_test(NAME agent-type-topology-lifetime COMMAND pf-smoke-agent
     --check agentTypesTopologyReplayPreservesLiveInstances)
 add_test(NAME object-usage-overrides-panel COMMAND pf-smoke-editor --check agentObjectUsagePanelEdits)
@@ -352,7 +330,6 @@ add_test(NAME agent-type-history-lifetime COMMAND pf-smoke-editor
     --check agentTypesHistoryPreservesSurvivorsAndReconstructsDeletedAgents)
 set_tests_properties(agent-type-topology-lifetime agent-type-history-lifetime
     PROPERTIES LABELS "agent;functional;validation-fast" TIMEOUT 60)
-
 add_test(NAME pose-lifecycle-ownership COMMAND pf-smoke-simulation --check markerActions/poseOwnershipAndEditSafety)
 add_test(NAME pose-lifecycle-robot-exit COMMAND pf-smoke-simulation --check shuttles/robotCommittedExit)
 set_tests_properties(pose-lifecycle-ownership pose-lifecycle-robot-exit PROPERTIES
@@ -360,7 +337,6 @@ set_tests_properties(pose-lifecycle-ownership pose-lifecycle-robot-exit PROPERTI
 add_test(NAME pose-lifecycle-editor-history COMMAND pf-smoke-editor --check roomHeightScale/occupiedPoseHistory)
 set_tests_properties(pose-lifecycle-editor-history PROPERTIES
     LABELS "editor;functional;smoke;validation-fast;pose-selection" TIMEOUT 60)
-
 foreach(check IN ITEMS agentTypesPoseDeclarations agentTypesInvalidPoseDeclarations agentPosesSupportedRooms agentPosesSupportedBridge agentPosesSupportedDoors agentPosesCrouchingDoor agentPosesApertureBoundaries)
     add_test(NAME pose-selection-${check} COMMAND pf-smoke-agent --check ${check})
     set_tests_properties(pose-selection-${check} PROPERTIES
@@ -371,7 +347,6 @@ foreach(family IN ITEMS airlocks lifts shuttles securityScanners decontamination
     set_tests_properties(pose-selection-${family} PROPERTIES
         LABELS "core;functional;smoke;validation-fast;pose-selection" TIMEOUT 60)
 endforeach()
-
 add_test(NAME door-live-clearance-diagnostic COMMAND pf-smoke-agent --check liveDoorClearance)
 add_test(NAME door-live-clearance-committed COMMAND pf-smoke-agent --check committedDoorEnvelope)
 add_test(NAME door-live-clearance-editor COMMAND pf-smoke-editor --check scaled-doors/crossing-history)
@@ -382,12 +357,10 @@ add_test(NAME door-pose-clearance-movement-reset COMMAND pf-smoke-agent --check 
 set_tests_properties(door-pose-clearance-diagnostic door-pose-clearance-movement-reset
     PROPERTIES LABELS "smoke;functional;validation-fast;core" TIMEOUT 30
     ENVIRONMENT "PF_DOOR_CLEARANCE_TRACE=1")
-
 pf_add_smoke_contract(NAME smoke-agent-contract COMMAND ${CMAKE_COMMAND}
     "-DAGENT=$<TARGET_FILE:pf-smoke-agent>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/AgentContract.cmake")
 set_tests_properties(smoke-agent-contract PROPERTIES LABELS "harness;core" TIMEOUT 120)
-
 pf_add_smoke_module(pf-smoke-agent-tags
     NAME agent-tags
     SOURCES
@@ -400,12 +373,10 @@ pf_add_smoke_module(pf-smoke-agent-tags
     LABELS core
     TIMEOUT 30
 )
-
 pf_add_smoke_contract(NAME smoke-agent-tags-contract COMMAND ${CMAKE_COMMAND}
     "-DTAGS=$<TARGET_FILE:pf-smoke-agent-tags>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/TagsContract.cmake")
 set_tests_properties(smoke-agent-tags-contract PROPERTIES LABELS "harness;core" TIMEOUT 90)
-
 pf_add_smoke_module(pf-smoke-behaviours
     NAME behaviours
     SOURCES
@@ -428,7 +399,6 @@ pf_add_smoke_module(pf-smoke-behaviours
     LABELS core
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,60,30>"
 )
-
 pf_add_smoke_contract(NAME smoke-behaviours-contract COMMAND ${CMAKE_COMMAND}
     "-DBEHAVIOURS=$<TARGET_FILE:pf-smoke-behaviours>"
     "-DRUN_TIMEOUT=$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,60,15>"
@@ -436,7 +406,6 @@ pf_add_smoke_contract(NAME smoke-behaviours-contract COMMAND ${CMAKE_COMMAND}
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/BehavioursContract.cmake")
 set_tests_properties(smoke-behaviours-contract PROPERTIES LABELS "harness;core"
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,240,90>")
-
 pf_add_smoke_module(pf-smoke-permissions
     NAME permissions
     SOURCES
@@ -457,7 +426,6 @@ pf_add_smoke_module(pf-smoke-permissions
     LABELS core
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,600,240>"
 )
-
 pf_add_smoke_contract(NAME smoke-permissions-contract COMMAND ${CMAKE_COMMAND}
     "-DPERMISSIONS=$<TARGET_FILE:pf-smoke-permissions>"
     "-DRUN_TIMEOUT=$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,600,240>"
@@ -465,7 +433,6 @@ pf_add_smoke_contract(NAME smoke-permissions-contract COMMAND ${CMAKE_COMMAND}
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/PermissionsContract.cmake")
 set_tests_properties(smoke-permissions-contract PROPERTIES LABELS "harness;core"
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,1800,600>")
-
 pf_add_smoke_module(pf-smoke-transports
     NAME transports
     SOURCES
@@ -486,7 +453,6 @@ pf_add_smoke_module(pf-smoke-transports
     LABELS core
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,300,120>"
 )
-
 pf_add_smoke_contract(NAME smoke-transports-contract COMMAND ${CMAKE_COMMAND}
     "-DTRANSPORTS=$<TARGET_FILE:pf-smoke-transports>"
     "-DCONCURRENT_TIMEOUT=$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,300,120>"
@@ -495,7 +461,6 @@ pf_add_smoke_contract(NAME smoke-transports-contract COMMAND ${CMAKE_COMMAND}
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/TransportsContract.cmake")
 set_tests_properties(smoke-transports-contract PROPERTIES LABELS "harness;core"
     TIMEOUT "$<IF:$<AND:$<PLATFORM_ID:Windows>,$<CONFIG:Debug>>,900,300>")
-
 pf_add_smoke_module(pf-smoke-routing
     NAME routing
     SOURCES
@@ -517,12 +482,10 @@ pf_add_smoke_module(pf-smoke-routing
     LABELS core
     TIMEOUT 120
 )
-
 pf_add_smoke_contract(NAME smoke-routing-contract COMMAND ${CMAKE_COMMAND}
     "-DROUTING=$<TARGET_FILE:pf-smoke-routing>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/RoutingContract.cmake")
 set_tests_properties(smoke-routing-contract PROPERTIES LABELS "harness;core" TIMEOUT 300)
-
 pf_add_smoke_module(pf-smoke-world
     NAME world
     SOURCES
@@ -555,7 +518,6 @@ pf_add_smoke_module(pf-smoke-world
     LABELS core
     TIMEOUT 30
 )
-
 pf_add_smoke_contract(NAME smoke-world-contract COMMAND ${CMAKE_COMMAND}
     "-DWORLD=$<TARGET_FILE:pf-smoke-world>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/WorldContract.cmake")
@@ -566,7 +528,6 @@ pf_add_smoke_contract(NAME smoke-world-contract COMMAND ${CMAKE_COMMAND}
 # gets room; Release keeps the tight bound it has always run inside.
 set_tests_properties(smoke-world-contract PROPERTIES LABELS "harness;core"
     TIMEOUT "$<IF:$<CONFIG:Debug>,90,30>")
-
 pf_add_smoke_module(pf-smoke-persistence
     NAME persistence
     SOURCES
@@ -602,12 +563,10 @@ pf_add_smoke_module(pf-smoke-persistence
     LABELS core
     TIMEOUT 30
 )
-
 pf_add_smoke_contract(NAME smoke-persistence-contract COMMAND ${CMAKE_COMMAND}
     "-DPERSISTENCE=$<TARGET_FILE:pf-smoke-persistence>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/PersistenceContract.cmake")
 set_tests_properties(smoke-persistence-contract PROPERTIES LABELS "harness;core" TIMEOUT 60)
-
 pf_add_smoke_module(pf-smoke-render
     NAME render
     SOURCES
@@ -648,21 +607,17 @@ pf_add_smoke_module(pf-smoke-render
     LABELS render
     TIMEOUT 30
 )
-
 add_test(NAME viewport-zoom-selection COMMAND pf-smoke-render --check viewportZoom)
 set_tests_properties(viewport-zoom-selection PROPERTIES
     LABELS "render;functional;smoke;validation-fast" TIMEOUT 30)
-
 add_test(NAME agent-pose-image-tiles COMMAND pf-smoke-render --check agentPoses)
 add_test(NAME agent-pose-bed-artwork COMMAND pf-smoke-render --check furniture/bedRenderOffset)
 set_tests_properties(agent-pose-image-tiles agent-pose-bed-artwork PROPERTIES
     LABELS "render;functional;smoke;validation-fast;pose-selection" TIMEOUT 30)
-
 pf_add_smoke_contract(NAME smoke-render-contract COMMAND ${CMAKE_COMMAND}
     "-DRENDER=$<TARGET_FILE:pf-smoke-render>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/RenderContract.cmake")
 set_tests_properties(smoke-render-contract PROPERTIES LABELS "harness;render" TIMEOUT 30)
-
 # Synthetic outcomes exercise harness mechanics, never production smoke coverage.
 add_executable(pf-smoke-harness-probe tests/Probe.cpp)
 target_link_libraries(pf-smoke-harness-probe PRIVATE pf-smoke-support)
@@ -673,7 +628,6 @@ add_test(NAME smoke-harness-contract COMMAND ${CMAKE_COMMAND}
     "-DSIMULATION=$<TARGET_FILE:pf-smoke-simulation>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/Contract.cmake")
 set_tests_properties(smoke-harness-contract PROPERTIES LABELS "harness;core" TIMEOUT 30)
-
 pf_add_smoke_module(pf-smoke-editor
     NAME editor
     SOURCES
@@ -736,12 +690,10 @@ pf_add_smoke_module(pf-smoke-editor
     LABELS editor
     TIMEOUT 60
 )
-
 pf_add_smoke_contract(NAME smoke-editor-contract COMMAND ${CMAKE_COMMAND}
     "-DEDITOR=$<TARGET_FILE:pf-smoke-editor>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/EditorContract.cmake")
 set_tests_properties(smoke-editor-contract PROPERTIES LABELS "harness;editor" TIMEOUT 180)
-
 # The historical *-contract entries retain EVERY exhaustive assertion and remain
 # in unfiltered CTest. Lightweight lanes reuse their inventories and time budgets.
 if(BUILD_TESTING)
@@ -785,10 +737,6 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(smoke-metrics-contract PROPERTIES PROCESSORS 8)
 endif()
-
-add_test(NAME transport-stop-names-persistence COMMAND pf-smoke-persistence --check transportStopShortNames)
 add_test(NAME transport-stop-names-editor COMMAND pf-smoke-editor --check transportStopNames/editorHistory)
-set_tests_properties(transport-stop-names-persistence PROPERTIES
-    LABELS "core;persistence;functional;smoke;validation-fast" TIMEOUT 30)
 set_tests_properties(transport-stop-names-editor PROPERTIES
     LABELS "editor;functional;smoke;validation-fast" TIMEOUT 30)

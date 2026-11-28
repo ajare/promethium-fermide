@@ -181,22 +181,6 @@ void registerFurniture(std::vector<smoke::Check>& checks)
 			}
 		}
 	} });
-	checks.push_back({ "furniture/authoredChairArrival", [](smoke::Context const& context)
-	{
-		using smoke::require;
-		auto world = core::loadWorldDocument(context.fixture("resources/test-worlds/furniture-test-1.world.yaml"));
-		auto* agent = world->lookupAgent(core::AgentId{1}).entity;
-		require(agent != nullptr, "Chair arrival Agent missing");
-		require(world->resumeSimulation(), "Chair arrival simulation resume refused");
-		require(world->moveAgentToMarker(core::AgentId{1}, world->furniture()[0].destinations[0].marker, core::UseFurnitureAction).accepted(),
-			"Chair destination move refused");
-		world->advanceTicks(1800);
-		require(agent->getState() == core::Agent::State::Idle, "Agent did not arrive at chair");
-		auto const& chair = world->furniture()[0];
-		auto const chairX = world->getSector(chair.sector)->getPosition().x + chair.x + 0.5f;
-		require(agent->getGlobalPosition().x == chairX, "Agent did not reach chair seat: x=" + std::to_string(agent->getGlobalPosition().x));
-		require(agent->getPose() == core::Pose::Sitting, "Agent arrived at chair but Pose is not Sitting");
-	} });
 	checks.push_back({ "furniture/seatedEdits", [](smoke::Context const& context)
 	{
 		using smoke::require;

@@ -375,5 +375,4 @@ void individualPropertiesOverrideTagPropertiesAndPersist()
 
 void agent_smoke::registerIndividualProperties(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({ "individualPropertiesOverrideTagPropertiesAndPersist", [](smoke::Context const&) { individualPropertiesOverrideTagPropertiesAndPersist(); } });
 }

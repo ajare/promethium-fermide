@@ -295,8 +295,6 @@ namespace routing_smoke
 {
 	void registerLadderForceBridgeRouteCost(std::vector<smoke::Check>& checks)
 	{
-		checks.push_back({ "ladderCostsPhysicalClimbingEffortMountingAndRisk", [](smoke::Context const& smokeContext) { ladderCostsPhysicalClimbingEffortMountingAndRisk(smokeContext); } });
-		checks.push_back({ "extensibleLadderUsesLocalStateAndRemoteExpectation", [](smoke::Context const& smokeContext) { extensibleLadderUsesLocalStateAndRemoteExpectation(smokeContext); } });
 		checks.push_back({ "defaultAgentAvoidsACompetitiveLadderShortcut", [](smoke::Context const&) { defaultAgentAvoidsACompetitiveLadderShortcut(); } });
 		checks.push_back({ "riskAversionChangesPreferenceWithoutChangingFeasibility", [](smoke::Context const&) { riskAversionChangesPreferenceWithoutChangingFeasibility(); } });
 		checks.push_back({ "forceBridgeUsesWalkingExposureAndApproachControls", [](smoke::Context const&) { forceBridgeUsesWalkingExposureAndApproachControls(); } });

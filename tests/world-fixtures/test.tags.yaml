@@ -1,0 +1,37 @@
+version: 2
+uuid: 5e9a3a89-0519-4813-ae6d-3ca7362028de
+nextAgentTagId: 4
+nextPropertyRevision: 17
+tags:
+  - id: 1
+    name: male
+    displayColour:
+      r: 226
+      g: 213
+      b: 198
+    properties:
+      - type: heightModifier
+        revision: 10
+        min: 0.77
+        max: 1
+  - id: 2
+    name: female
+    displayColour:
+      r: 255
+      g: 239
+      b: 186
+    properties:
+      - type: heightModifier
+        revision: 8
+        min: 0.7
+        max: 0.82
+  - id: 3
+    name: hates-stairs
+    displayColour:
+      r: 222
+      g: 194
+      b: 255
+    properties:
+      - type: mobilityProfile
+        revision: 16
+        value: 7

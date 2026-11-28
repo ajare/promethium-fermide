@@ -1608,7 +1608,7 @@ namespace core
 
 		void serializeConstructionRecord(Serializer& serializer, ConstructionRecord const& record) const;
 
-		ConstructionRecord deserializeConstructionRecord(Serializer& serializer, uint32_t version) const;
+		ConstructionRecord deserializeConstructionRecord(Serializer& serializer) const;
 
 		void applyConstructionRecord(ConstructionRecord const& record);
 

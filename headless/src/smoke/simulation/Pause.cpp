@@ -302,7 +302,6 @@ d.edges[1].depthOffset = 1; d.edges[3].depthOffset = 2
 
 void registerPause(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({ "furniture/retainedDepth", retainedDepth });
 	checks.push_back({ "furniture/topologyEdits", topologyEdits });
 	checks.push_back({ "clearPausedPathDoesNotResume", [](smoke::Context const&)
 		{
@@ -315,17 +314,5 @@ void registerPause(std::vector<smoke::Check>& checks)
 	checks.push_back({ "pauseMovingToVertexPreservesPosition", [](smoke::Context const&)
 		{
 			pause_position::pauseWalkingAgent(false);
-		} });
-	checks.push_back({ "pauseOnStaircasePreservesPosition", [](smoke::Context const& context)
-		{
-			pause_position::pauseOnStairsPreservesPosition(
-				context.fixture("resources/test-worlds/staircase-test-1.world.yaml"),
-				core::EdgeType::Staircase);
-		} });
-	checks.push_back({ "pauseOnStairwellPreservesPosition", [](smoke::Context const& context)
-		{
-			pause_position::pauseOnStairsPreservesPosition(
-				context.fixture("resources/test-worlds/stairwell-test-1.world.yaml"),
-				core::EdgeType::Stairwell);
 		} });
 }

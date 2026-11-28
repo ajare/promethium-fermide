@@ -25,7 +25,6 @@ function(invoke status expected)
 endfunction()
 
 set(core_names
-    olderWorldWithoutReferenceStillLoads
     canonicalFilesShareOneInstanceAndDirectoriesRemainDistinct
     duplicateUuidAndInvalidDocumentsAreTransactional
     refusedWorldLoadKeepsCurrentStateAndUnloadsCandidateRegistry

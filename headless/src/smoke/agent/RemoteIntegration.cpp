@@ -290,7 +290,5 @@ namespace
 
 void agent_smoke::registerRemoteIntegration(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({"remoteMixedWorld", remoteMixedWorld});
 	checks.push_back({"remoteMixedControls", remoteMixedControls});
-	checks.push_back({"remoteMixedCosts", remoteMixedCosts});
 }

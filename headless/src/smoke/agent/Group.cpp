@@ -431,7 +431,6 @@ void agent_smoke::registerGroup(std::vector<smoke::Check>& checks)
 	checks.push_back({ "agentGroupNamesAreTrimmedValidatedAndCaseSensitive", [](smoke::Context const&) { agentGroupNamesAreTrimmedValidatedAndCaseSensitive(); } });
 	checks.push_back({ "renamingAnAgentGroupKeepsItsPlaceAndFailsAtomically", [](smoke::Context const&) { renamingAnAgentGroupKeepsItsPlaceAndFailsAtomically(); } });
 	checks.push_back({ "agentGroupsRoundTripThroughSaveAndLoad", [](smoke::Context const&) { agentGroupsRoundTripThroughSaveAndLoad(); } });
-	checks.push_back({ "preVersionNineDocumentsLoadWithNoAgentGroups", [](smoke::Context const&) { preVersionNineDocumentsLoadWithNoAgentGroups(); } });
 	checks.push_back({ "aVersionEightReaderRefusesVersionNineRatherThanDroppingGroups", [](smoke::Context const&) { aVersionEightReaderRefusesVersionNineRatherThanDroppingGroups(); } });
 	checks.push_back({ "malformedAgentGroupInputRefusesTheFileWithoutPartialState", [](smoke::Context const&) { malformedAgentGroupInputRefusesTheFileWithoutPartialState(); } });
 }

@@ -42,7 +42,6 @@ set(names
     airlocks/chamberAndControls
     furniture/luaCommands
     furniture/chairCommands
-    furniture/demoCommands
     locationPlan/grid
     locationPlan/graph
     securityScanners/chamberCommandStream
@@ -292,7 +291,6 @@ set(names
     transportDoorLeaves/twoWideLiftLandingJoinsItsLeafCells
     transportDoorLeaves/shuttleLandingResolvesToShuttleFamily
     transportDoorLeaves/ordinaryDoorsKeepTheOrdinaryFamily
-    transportDoorLeaves/everyShippedTransportRendersItsOwnLeaf
     transportDoorLeaves/pullingTheAtlasOutTripsTheDetector
     tallDoorLeaves/tallOrdinaryDoorResolvesToTallFamily
     tallDoorLeaves/tallApertureClipsInEveryOpeningStyle
@@ -300,7 +298,6 @@ set(names
     tallDoorLeaves/regularDoorsKeepTheRegularFamily
     tallDoorLeaves/transportLandingsNeverWearTheTallFamily
     tallDoorLeaves/aTallFacadeDoorRendersTheTallLeaves
-    tallDoorLeaves/everyShippedTallDoorRendersFromTheTallFamily
     accessPanels/closedPresentationAndIndicators
     accessPanels/canvasCoversTheWholeFixtureWorld
     theDepotCarriesEveryClippedTransitBehindALayerOfLocations

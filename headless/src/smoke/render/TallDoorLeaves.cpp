@@ -1155,6 +1155,4 @@ void render_smoke::registerTallDoorLeaves(std::vector<smoke::Check>& checks)
 		isolated<transportLandingsNeverWearTheTallFamily> });
 	checks.push_back({ "tallDoorLeaves/aTallFacadeDoorRendersTheTallLeaves",
 		isolated<aTallFacadeDoorRendersTheTallLeaves> });
-	checks.push_back({ "tallDoorLeaves/everyShippedTallDoorRendersFromTheTallFamily",
-		isolated<everyShippedTallDoorRendersFromTheTallFamily> });
 }

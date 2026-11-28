@@ -1348,7 +1348,6 @@ void editor_smoke::registerFurniture(std::vector<smoke::Check>& checks)
 {
 	checks.push_back({ "furniture/bundledLuaWorkflow", bundledLuaWorkflow });
 	checks.push_back({ "furniture/luaWorkflow", luaWorkflow });
-	checks.push_back({ "furniture/demoActions", demoActions });
 	checks.push_back({ "locationPlan/workflow", locationPlanWorkflow });
 	checks.push_back({ "locationPlan/placement", locationPlanPlacement });
 	checks.push_back({ "locationPlan/movement", locationPlanMovement });

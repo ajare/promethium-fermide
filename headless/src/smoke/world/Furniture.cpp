@@ -1311,11 +1311,9 @@ d.edges = {{from='left', to='seat', depthOffset=0}}
 }
 void registerFurniture(std::vector<smoke::Check>& checks)
 {
-	checks.push_back({ "furniture/bundledLua", bundledLua });
 	checks.push_back({ "furniture/catalogResourceResolution", catalogResourceResolution });
 	checks.push_back({ "furniture/luaObjects", luaObjects });
 	checks.push_back({ "furniture/actions", actions });
-	checks.push_back({ "furniture/demo", demonstration });
 	checks.push_back({ "furniture/chair", chair });
 	checks.push_back({ "furniture/layouts", layouts });
 	checks.push_back({ "furniture/deskRoutes", deskRoutes });

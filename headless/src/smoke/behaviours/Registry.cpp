@@ -817,10 +817,6 @@ void behaviour_smoke::registerRegistry(std::vector<smoke::Check>& checks)
 	{
 		savedWorldCreatesAndReopensAdjacentPackage(context);
 	} });
-	checks.push_back({ "olderWorldWithoutReferenceStillLoads", [](smoke::Context const&)
-	{
-		olderWorldWithoutReferenceStillLoads();
-	} });
 	checks.push_back({ "selectionEnforcesPackageNamingAndDirectory", [](smoke::Context const& context)
 	{
 		selectionEnforcesPackageNamingAndDirectory(context);
