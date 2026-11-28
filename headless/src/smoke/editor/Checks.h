@@ -23,7 +23,6 @@ namespace editor_smoke
 	void registerSurfacePaint(std::vector<smoke::Check>& checks);
 	void registerSurfacePaintDrag(std::vector<smoke::Check>& checks);
 	void registerWorldArtworkPanel(std::vector<smoke::Check>& checks);
-	void registerLayerSectorImageSet(std::vector<smoke::Check>& checks);
 	// The Sector selection panel's floor depth row and the Layers table's
 	// read-only floor offset column (#1104).
 	void registerSectorFloorDepthPanel(std::vector<smoke::Check>& checks);

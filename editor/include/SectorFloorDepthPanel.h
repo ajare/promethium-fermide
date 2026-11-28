@@ -9,13 +9,13 @@
 // offsets - and this header only puts those facts into sentences. Nothing
 // here decides anything, and nothing here reads a widget.
 //
-// The sentences live in a header rather than beside the widgets for the same
-// reason `LayerSectorImageSet.h` keeps its two: what the author is *told*
-// about a Sector's depth is the user-visible half of the feature, and a
-// check that cannot reach the wording can only prove the World's state. A
-// check that re-typed the format would pass against a panel that had since
-// changed its wording, which is the drift this keeps out. The editor draws
-// these strings; the headless editor check asserts them.
+// The sentences live in a header rather than beside the widgets because
+// what the author is *told* about a Sector's depth is the user-visible half
+// of the feature, and a check that cannot reach the wording can only prove
+// the World's state. A check that re-typed the format would pass against a
+// panel that had since changed its wording, which is the drift this keeps
+// out. The editor draws these strings; the headless editor check asserts
+// them.
 //
 // Three sentences, one per thing the author asks while looking at a selected
 // Sector:
