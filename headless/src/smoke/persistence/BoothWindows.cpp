@@ -1,4 +1,5 @@
 #include "WorldChecks.h"
+#include "WorldVersion.h"
 #include "core/World.h"
 #include "core/BinarySerializer.h"
 #include "core/YamlSerializer.h"
@@ -372,7 +373,8 @@ namespace persistence
 			require(loaded.advanceTicks(3), "Loaded panel tick failed"); assertAuthored(loaded);
 		}
 		auto node = YAML::Load(write(world, false));
-		require(node["version"].as<int>() == 75, "BoothWindow schema not allocated");
+		require(node["version"].as<int>() == core::WorldSchemaVersion,
+			"The World did not emit the current schema version");
 		core::SerializationWorkData work;
 		for (auto change : {"width", "height", "state", "glass", "traversal", "broken", "layer", "position", "legacy", "unknown", "permissionZero", "permissionUnknown", "permissionDuplicate", "permissionShape", "permissionLegacy"})
 		{

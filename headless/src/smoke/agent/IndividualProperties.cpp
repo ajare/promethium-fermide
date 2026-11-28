@@ -13,6 +13,7 @@
 
 
 #include "Checks.h"
+#include "WorldVersion.h"
 
 namespace
 {
@@ -300,7 +301,7 @@ void individualPropertiesOverrideTagPropertiesAndPersist()
 		&& diagnostic.find("invalid Mobility use") != std::string::npos,
 		"An invalid individual Mobility use was accepted");
 	auto const yaml = serialize(*world);
-	require(yaml.find("version: 75") != std::string::npos
+	require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos
 		&& yaml.find("individualProperties") != std::string::npos
 		&& yaml.find("stairSpeedModifier") != std::string::npos
 		&& yaml.find("ladderSpeedModifier") != std::string::npos

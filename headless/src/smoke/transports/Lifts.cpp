@@ -866,8 +866,9 @@ namespace
 	// the rest of the save names cells of.  This is the answer the back-most Layer
 	// Window rule already gives - maps saved before that rule still replay such a
 	// Window unchanged (#20).  The cap is not a schema-version rule, so the map
-	// below is written at the current version: what makes it legacy is the width,
-	// not the version number.  Its capacity sits well inside the standing positions
+	// below keeps the schema version it was authored at and loads under any later
+	// reader: what makes it legacy is the shaft width, not the version number.
+	// Its capacity sits well inside the standing positions
 	// a three-cell car has, so the map is about the shaft and not about a
 	// capacity that only just fits.
 	char const* preCapWideShaftMap()

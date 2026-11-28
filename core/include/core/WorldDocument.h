@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -11,6 +12,23 @@ namespace core
 	inline constexpr std::string_view BinaryWorldDocumentFilenameSuffix{ ".world" };
 	inline constexpr std::string_view YamlWorldDocumentFilenameSuffix{ ".world.yaml" };
 	inline constexpr auto WorldDocumentFilenameSuffix = BinaryWorldDocumentFilenameSuffix;
+
+	// The World schema version this build writes, and the highest version its
+	// reader accepts. A document declaring anything beyond this is refused at the
+	// version boundary rather than read with fields it does not know.
+	//
+	// This is the only place the current version is written down. Bumping it means
+	// adding a note to the writer's version chain and to the reader's guard, and
+	// nothing else in the tree should name the current version as a literal.
+	// Checks that mean "the version this build writes" read this constant, and
+	// checks that need a document from beyond the cap derive it as
+	// `WorldSchemaVersion + 1` rather than hard-coding the next number, which is
+	// how a bump keeps those checks honest.
+	//
+	// Per-feature minimums (a field requiring "version N or later") stay explicit
+	// literals: they pin a historical floor, not the current version, and must
+	// not move when the current version moves.
+	inline constexpr std::uint32_t WorldSchemaVersion{ 75 };
 
 	enum class WorldDocumentFormat
 	{

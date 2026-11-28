@@ -20,6 +20,7 @@
 // Rendering coverage now belongs to smoke/render/DoorButtons.cpp (#294).
 
 #include "Checks.h"
+#include "WorldVersion.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -2103,7 +2104,8 @@ namespace
 		// Historical authored records migrate through the current policy, never
 		// an old allocator. Schema 49 predates the consolidated document schema.
 		auto historical = YAML::Load(yaml); historical["version"] = 49;
-		auto oldBinary = binary; auto version = binaryField("version", uint32_t{75});
+		auto oldBinary = binary;
+	auto version = binaryField("version", core::WorldSchemaVersion);
 		auto at = oldBinary.find(version); require(at != std::string::npos, "Binary version field missing");
 		oldBinary.replace(at, version.size(), binaryField("version", uint32_t{49}));
 		for (bool binaryInput : {false, true})

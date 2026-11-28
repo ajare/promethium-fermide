@@ -50,6 +50,7 @@
 // pinned as such below.
 
 #include "WorldChecks.h"
+#include "WorldVersion.h"
 
 #include "core/BinarySerializer.h"
 #include "core/Defines.h"
@@ -342,8 +343,8 @@ namespace persistence
 		require(world->setSectorTypeFloorDepth(core::SectorType::Location, 24).changed,
 			"type default refused in fixture");
 		auto const yaml = serialize(*world);
-		require(yaml.find("version: 75") != std::string::npos,
-			"The writer did not emit schema 75, the version the type map needs");
+		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
+			"The writer did not emit the current schema version, which the type map needs");
 		require(yaml.find("sectorTypeFloorDepths") != std::string::npos,
 			"The type map was not written at all");
 

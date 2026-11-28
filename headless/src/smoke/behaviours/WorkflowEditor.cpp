@@ -1,4 +1,5 @@
 #include "Checks.h"
+#include "WorldVersion.h"
 #include "TemporaryDirectory.h"
 #include "EditorState.h"
 #include "ImGuiContext.h"
@@ -184,7 +185,7 @@ return {
 		require(world->setAgentBehaviourAssignment(agent, behaviour, revision,
 			configuration, &diagnostic), "Could not author the document fixture");
 		auto const currentYaml = serializeWorld(*world);
-		require(currentYaml.find("version: 75") != std::string::npos,
+		require(currentYaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
 			"The current World schema did not include the version-11 Marker data lineage");
 		auto currentRoundTrip = deserializeWorld(currentYaml, registry);
 		currentRoundTrip->pauseSimulation();
@@ -199,9 +200,7 @@ return {
 		auto const markerRoom = markerOnly.addRoom("Room", 0, 0, 0, 8, 1);
 		markerOnly.addSectorMarker(markerRoom, 0, 3.5f, "Named Marker");
 		auto version11 = serializeWorld(markerOnly);
-		auto versionOffset = version11.find("version: 75");
-		require(versionOffset != std::string::npos, "Missing World version field");
-		version11.replace(versionOffset, std::string("version: 75").size(), "version: 11");
+		require(smoke::rewriteWorldVersion(version11, 11), "Missing World version field");
 		auto loaded11 = deserializeWorld(version11);
 		require(loaded11->getMarkerIds().size() == 1
 			&& loaded11->lookupMarker(loaded11->getMarkerIds().front())->getName()
@@ -209,16 +208,17 @@ return {
 			"A version-11 World did not retain named Marker identity");
 
 		auto legacy = version11;
-		versionOffset = legacy.find("version: 11");
-		legacy.replace(versionOffset, std::string("version: 11").size(), "version: 10");
+		auto const legacyOffset = legacy.find("version: 11");
+		require(legacyOffset != std::string::npos, "Missing version-11 World version field");
+		legacy.replace(legacyOffset, std::string("version: 11").size(), "version: 10");
 		auto migrated = deserializeWorld(legacy);
 		require(migrated->getMarkerIds().front().value == 1
 			&& migrated->lookupMarker(core::MarkerId{ 1 })->getName() == "Marker 1",
 			"Legacy unnamed Marker migration was not deterministic");
 
 		auto future = currentYaml;
-		versionOffset = future.find("version: 75");
-		future.replace(versionOffset, std::string("version: 75").size(), "version: 76");
+		require(smoke::rewriteWorldVersion(future, smoke::nextWorldSchemaVersion),
+			"Missing World version field");
 		bool futureRefused = false;
 		try { (void)deserializeWorld(future); }
 		catch (std::exception const& error)

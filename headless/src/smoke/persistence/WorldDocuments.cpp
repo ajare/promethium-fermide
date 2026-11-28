@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "WorldVersion.h"
 #include <array>
 #include <cmath>
 #include <map>
@@ -201,7 +202,7 @@ namespace persistence
 		original.serialize(*writer, workData);
 		writer->serialize();
 		auto const yaml = writer->getSerializedString();
-		require(yaml.find("version: 75") != std::string::npos
+		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos
 			&& yaml.find("layerCount: 2") != std::string::npos
 			&& yaml.find("layers:") != std::string::npos
 			&& yaml.find("name: Layer 0") != std::string::npos
@@ -357,7 +358,7 @@ namespace persistence
 				legacyYaml.replace(at, from.size(), to);
 			}
 		};
-		replaceAll("version: 75", "version: 14");
+		replaceAll(smoke::currentWorldVersionLine(), smoke::worldVersionLine(14));
 		if (auto field = legacyYaml.find("destinationMarker:"); field != std::string::npos)
 		{
 			auto begin = legacyYaml.rfind('\n', field) + 1;

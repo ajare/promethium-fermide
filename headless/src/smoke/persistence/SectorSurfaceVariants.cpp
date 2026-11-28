@@ -28,6 +28,7 @@
 // field. Variants are artwork, and the document says so.
 
 #include "WorldChecks.h"
+#include "WorldVersion.h"
 
 #include "core/Sector.h"
 #include "core/SectorSurfaceVariant.h"
@@ -429,7 +430,7 @@ namespace persistence
 		plain.finishBuild();
 		plain.pauseSimulation();
 		auto document = YAML::Load(serialize(plain));
-		require(document["version"].as<uint32_t>() == 75,
+		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
 			"The current writer is not the version this check is bumping from");
 		document["version"] = 69;
 		auto const loaded = load(YAML::Dump(document));

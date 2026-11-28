@@ -19,6 +19,7 @@
 #include "core/Simulation.h"
 #include "core/YamlSerializer.h"
 #include "Checks.h"
+#include "WorldVersion.h"
 
 namespace
 {
@@ -216,7 +217,7 @@ namespace
 	{
 		auto const fixture = assignmentFixture();
 
-		require(fixture.yaml.find("version: 75") != std::string::npos,
+		require(fixture.yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
 			"Agent group assignments were not written under the current World schema");
 		require(fixture.yaml.find("group: 1") != std::string::npos
 			&& fixture.yaml.find("group: 2") != std::string::npos,

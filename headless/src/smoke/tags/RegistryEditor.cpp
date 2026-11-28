@@ -1,4 +1,5 @@
 #include "Checks.h"
+#include "WorldVersion.h"
 #include "EditorState.h"
 #include "TemporaryDirectory.h"
 // External Agent tag registry document workflow checks for #128 and #129.
@@ -94,7 +95,7 @@ namespace
 		// through the same core workflow used by the GUI.
 		world->saveTo(worldPath.string());
 		auto const worldYaml = readText(worldPath);
-		require(worldYaml.find("version: 75") != std::string::npos
+		require(worldYaml.find(smoke::currentWorldVersionLine()) != std::string::npos
 			&& worldYaml.find("resource: station.tags.yaml") != std::string::npos
 			&& worldYaml.find("expectedUuid: " + registry->getUuid()) != std::string::npos,
 			"The World did not persist its version-10 registry reference");

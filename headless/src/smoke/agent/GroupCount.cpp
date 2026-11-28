@@ -20,6 +20,7 @@
 #include "core/Vertex.h"
 #include "core/YamlSerializer.h"
 #include "Checks.h"
+#include "WorldVersion.h"
 
 namespace
 {
@@ -504,7 +505,7 @@ namespace
 			"The round-trip fixture is not what the check expects: " + before);
 
 		auto const yaml = serializeWorld(world);
-		require(yaml.find("version: 75") != std::string::npos,
+		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
 			"The count document was not written under the current World schema");
 
 		// Neither half of the document writes the number down. The groups say

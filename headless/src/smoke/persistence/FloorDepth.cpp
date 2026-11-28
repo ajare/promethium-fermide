@@ -48,6 +48,7 @@
 // the mistake forward.
 
 #include "WorldChecks.h"
+#include "WorldVersion.h"
 
 #include "core/BinarySerializer.h"
 #include "core/Defines.h"
@@ -347,7 +348,7 @@ namespace persistence
 	{
 		auto const world = twoLayerWorld("Pre-depth world");
 		auto document = YAML::Load(serialize(*world));
-		require(document["version"].as<uint32_t>() == 75,
+		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
 			"The current writer is not the version this check is bumping from");
 		document["version"] = 71;
 		require(YAML::Dump(document).find("floorDepth") == std::string::npos,
@@ -965,7 +966,7 @@ namespace persistence
 		require(fixture.world->setSectorTypeFloorDepth(core::SectorType::Location, 24)
 				.changed, "the fixture's type default was refused");
 		auto document = YAML::Load(serialize(*fixture.world));
-		require(document["version"].as<uint32_t>() == 75,
+		require(document["version"].as<uint32_t>() == core::WorldSchemaVersion,
 			"the current writer is not the version this check is bumping from");
 		require(YAML::Dump(document).find("corridorFloorDepth") == std::string::npos,
 			"the fixture document carries a corridor field, so bumping its version "

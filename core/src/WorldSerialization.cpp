@@ -844,7 +844,7 @@ namespace core
 		// carries no such field, so it loads with no rung, every Corridor
 		// following `Location` exactly as it always did, and no migration
 		// pass.
-		serializer.writeUint32("version", 75);
+		serializer.writeUint32("version", WorldSchemaVersion);
 		serializer.writeString("sectorImageSet", mSectorImageSetResourceName);
 		serializer.writeString("objectImageSet", mObjectImageSetResourceName);
 		serializer.writeString("agentImageSet", mAgentImageSetResourceName);
@@ -1843,7 +1843,7 @@ namespace core
 		// Version 30 adds authoring-only Lift destination requirements.
 		// Version 31 adds individual Permission adherence.
 		// Version 32 adds static Room/Corridor passage requirements (#273).
-		if (version < 1 || version > 75)
+		if (version < 1 || version > WorldSchemaVersion)
 		{
 			throw SerializationException("Unsupported World serialization version");
 		}

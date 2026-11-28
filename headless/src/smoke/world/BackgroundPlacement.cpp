@@ -7,6 +7,7 @@
 // matrix, the version 5 round-trip of the packed colour, and record replay.
 
 #include <cstdint>
+#include "WorldVersion.h"
 #include <format>
 #include <functional>
 #include <stdexcept>
@@ -312,7 +313,7 @@ namespace
 		world.finishBuild();
 
 		auto const yaml = serializeWorld(world);
-		require(yaml.find("version: 75") != std::string::npos,
+		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
 			"The World writer did not emit the current schema version");
 		require(yaml.find("type: background") != std::string::npos,
 			"The Background record was not written");

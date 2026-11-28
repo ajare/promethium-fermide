@@ -27,6 +27,7 @@
 // every wall pairing, with one shared refusal.
 
 #include <array>
+#include "WorldVersion.h"
 #include <cstdint>
 #include <format>
 #include <functional>
@@ -1217,7 +1218,7 @@ agents: []
 		world.finishBuild();
 
 		auto const yaml = serializeWorld(world);
-		require(yaml.find("version: 75") != std::string::npos,
+		require(yaml.find(smoke::currentWorldVersionLine()) != std::string::npos,
 			"The writer did not raise the version above the pre-Door-style ceiling");
 
 		bool refusedVersion = false;
