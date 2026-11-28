@@ -12,6 +12,7 @@
 // so a World point (x, y) lands at screen (x * cell width, canvas height -
 // y * level height) at zoom 1 with the viewport at the origin.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -219,13 +220,13 @@ namespace
 
 	// The authored render semantics behind one atlas, read with the loader
 	// its declared format calls for.
-	TileArtworkMap authoredTilesFor(smoke::Context const& context,
+	AuthoredTileMap authoredTilesFor(smoke::Context const& context,
 		std::string const& atlas, std::string const& tileset)
 	{
 		auto const path = context.fixture("resources/" + tileset);
 		if (atlasSetRegistry(context).at(atlas).kind == "sector")
-			return SectorTileset::load(path).tiles;
-		return ObjectTileset::load(path).sprites;
+			return AuthoredSectorTileset::load(path).tiles;
+		return AuthoredObjectTileset::load(path).sprites;
 	}
 
 	// The tileset file the registry names for one atlas, as a
@@ -245,10 +246,17 @@ namespace
 	// manifest's ImageSet declares.
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -269,7 +277,7 @@ namespace
 			"ObjectAtlas's paired Image must be an unfiltered atlas image");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(
+		atlas.authored = AuthoredObjectTileset::load(
 			context.fixture(authoredTilesetFor(context, "ObjectAtlas")));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
@@ -468,10 +476,10 @@ namespace
 			auto const region = atlas.regions.find(name);
 			require(region != atlas.regions.end(),
 				"Authored tile '" + name + "' has no generated ImageSet entry");
-			require(region->second.x == sprite.region.x
-				&& region->second.y == sprite.region.y
-				&& region->second.width == sprite.region.width
-				&& region->second.height == sprite.region.height,
+			require(region->second.x == gridRegion(sprite).x
+				&& region->second.y == gridRegion(sprite).y
+				&& region->second.width == sprite.content.width
+				&& region->second.height == sprite.content.height,
 				"Generated ImageSet entry for '" + name
 				+ "' drifted from the authored tileset");
 		}

@@ -1,4 +1,5 @@
 #include "Checks.h"
+#include "AuthoredGridRegions.h"
 #include "Render.h"
 #include "SectorOwnClip.h"
 #include "WorldDrawList.h"
@@ -41,6 +42,19 @@ namespace
 	// a Sector's own box comes to inside it.
 	WorldDrawList::ClipRectangle const canvasClip{ { 0.0f, 0.0f },
 		{ kCanvasWidth, kCanvasHeight } };
+
+	// The authored grid of the legacy object sheet these checks draw from.
+	int const kTileWidth = 64;
+	int const kTileHeight = 160;
+
+	// The pixels the authored grid implies for a tile. #1128 took this out
+	// of the loader - the install draws from the `ImageSet`'s pixels - so a
+	// check that wants a drawable sheet brings the manifest half itself,
+	// cut the way the generator cuts it.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::region(tile, kTileWidth, kTileHeight);
+	}
 
 	void dumbwaiterPresentation(smoke::Context const&)
 	{
@@ -310,17 +324,25 @@ namespace
 		ImGui::GetIO().DisplaySize = {kCanvasWidth, kCanvasHeight}; ImGui::GetIO().Fonts->AddFontDefault(); ImGui::GetIO().Fonts->Build(); ImGui::NewFrame();
 		gUISettings.visibleLayer=0; gUISettings.worldViewportWidth=kCanvasWidth; gUISettings.worldViewportHeight=kCanvasHeight;
 		gUISettings.worldZoom=1; gUISettings.xOffset=0; gUISettings.yOffset=0; gUISettings.renderNextLayerWireframe=false;
-		auto tiles = ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
-		auto const atlasWidth = static_cast<float>(tiles.width);
-		auto const atlasHeight = static_cast<float>(tiles.height);
-		auto frameRegion=tiles.sprites.at("booth-window-open").region;
-		auto shutterRegion=tiles.sprites.at("booth-window-shutter").region;
-		auto glassRegion=tiles.sprites.at("window-clear").region;
+		auto const authored = AuthoredObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
+		AtlasPixelRegions regions;
+		for (auto const& [name, tile] : authored.sprites)
+			regions.emplace(name, gridRegion(tile));
+		ObjectTileset installed;
+		installed.width = authored.width;
+		installed.height = authored.height;
+		installed.sprites = installAtlasTiles(authored.sprites, regions,
+			authored.width, authored.height, "ObjectAtlas");
+		auto const atlasWidth = static_cast<float>(installed.width);
+		auto const atlasHeight = static_cast<float>(installed.height);
+		auto const frameRegion = gridRegion(authored.sprites.at("booth-window-open"));
+		auto const shutterRegion = gridRegion(authored.sprites.at("booth-window-shutter"));
+		auto const glassRegion = gridRegion(authored.sprites.at("window-clear"));
 		// Artwork pixels, not World units: the authored shutter tile inside the
 		// object atlas image is 42 x 38. Re-cutting the artwork moves these
 		// literals; resizing a World cell must not.
 		require(shutterRegion.width==42 && shutterRegion.height==38, "Shutter is not a distinct inner tile");
-		setObjectTileset(std::move(tiles), static_cast<TextureId>(1));
+		setObjectTileset(std::move(installed), static_cast<TextureId>(1));
 		// The Facade behind the booth draws a tile of its own family, so the
 		// backdrop the aperture reveals is artwork rather than a colour
 		// packed from the Facade's authored triple. `facade` is cut into its
@@ -390,7 +412,7 @@ namespace
 							"Back Layer escaped uncovered/nested inner aperture");
 					}
 					if (triangle->texture != WorldDrawList::Texture::ObjectAtlas) continue;
-					auto inside=[&](SectorTileRegion r) {
+					auto inside=[&](AtlasPixelRegion r) {
 						return std::all_of(std::begin(triangle->texcoords),std::end(triangle->texcoords),[&](auto uv) {
 							return uv.x >= r.x/atlasWidth-0.00001f && uv.x <= (r.x+r.width)/atlasWidth+0.00001f
 								&& uv.y >= r.y/atlasHeight-0.00001f && uv.y <= (r.y+r.height)/atlasHeight+0.00001f;

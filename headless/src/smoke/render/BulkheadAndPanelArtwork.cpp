@@ -26,6 +26,7 @@
 // so a World point (x, y) lands at screen (x * cell width, canvas height -
 // y * level height) at zoom 1 with the viewport at the origin.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -262,10 +263,17 @@ namespace
 	// manifest's ImageSet declares.
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -282,7 +290,7 @@ namespace
 			"ObjectAtlas's paired Image resource is missing");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(
+		atlas.authored = AuthoredObjectTileset::load(
 			context.fixture(authoredTilesetFor(context, "ObjectAtlas")));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
@@ -295,7 +303,7 @@ namespace
 	// Installs an atlas through the one install path the render stack uses:
 	// pixel regions from the ImageSet, render semantics from the authored
 	// tileset.
-	void installAtlas(ObjectTileset const& authored, AtlasPixelRegions const& regions,
+	void installAtlas(AuthoredObjectTileset const& authored, AtlasPixelRegions const& regions,
 		std::string const& atlasName)
 	{
 		auto const tiles = installAtlasTiles(authored.sprites, regions,
@@ -503,11 +511,11 @@ namespace
 			&& near(slab->second.offset.y, 0.0f),
 			"The Bulkhead Door tile draws from the door's own anchor, so it "
 			"straddles the cell boundary exactly where the collision does");
-		require(slab->second.region.width == kSlabContentWidth
-			&& slab->second.region.height == kSlabContentHeight,
+		require(slab->second.content.width == kSlabContentWidth
+			&& slab->second.content.height == kSlabContentHeight,
 			"The Bulkhead Door content rectangle must be 26 x 224, saw "
-			+ std::to_string(slab->second.region.width) + " x "
-			+ std::to_string(slab->second.region.height));
+			+ std::to_string(slab->second.content.width) + " x "
+			+ std::to_string(slab->second.content.height));
 
 		auto const panel = atlas.authored.sprites.find("access-panel");
 		require(panel != atlas.authored.sprites.end(),
@@ -516,11 +524,11 @@ namespace
 			&& near(panel->second.drawnSize.y, kPanelHeight),
 			"The Access panel tile's reference size must be 0.5 x 0.25, saw "
 			+ point(panel->second.drawnSize.x, panel->second.drawnSize.y));
-		require(panel->second.region.width == kPanelContentWidth
-			&& panel->second.region.height == kPanelContentHeight,
+		require(panel->second.content.width == kPanelContentWidth
+			&& panel->second.content.height == kPanelContentHeight,
 			"The Access panel content rectangle must be 64 x 80, saw "
-			+ std::to_string(panel->second.region.width) + " x "
-			+ std::to_string(panel->second.region.height));
+			+ std::to_string(panel->second.content.width) + " x "
+			+ std::to_string(panel->second.content.height));
 
 		// The generated ImageSet entries are generated from the tileset, so
 		// the manifest cannot drift from the art it claims to cut.
@@ -531,10 +539,10 @@ namespace
 				std::string("Authored tile '") + tile
 				+ "' has no generated ImageSet entry");
 			auto const& authored = atlas.authored.sprites.at(tile);
-			require(region->second.x == authored.region.x
-				&& region->second.y == authored.region.y
-				&& region->second.width == authored.region.width
-				&& region->second.height == authored.region.height,
+			require(region->second.x == gridRegion(authored).x
+				&& region->second.y == gridRegion(authored).y
+				&& region->second.width == authored.content.width
+				&& region->second.height == authored.content.height,
 				std::string("Generated ImageSet entry for '") + tile
 				+ "' drifted from the authored tileset");
 		}
@@ -598,7 +606,7 @@ namespace
 		using smoke::require;
 		installNewObjectsAtlas(context);
 		auto const atlas = loadNewObjectsAtlas(context);
-		auto const& slabRegion = atlas.authored.sprites.at("bulkhead-door").region;
+		auto const slabRegion = gridRegion(atlas.authored.sprites.at("bulkhead-door"));
 		// The texture coordinate the source crop starts at for a given
 		// retraction fraction, computed the way the sprite cutter does it: a
 		// half-texel inset, then the fraction of the region's inner span.
@@ -822,7 +830,7 @@ namespace
 		// into the top edge rather than being squashed into the strip still
 		// showing. The crop is computed the way the sprite cutter computes it.
 		auto const atlas = loadNewObjectsAtlas(context);
-		auto const& panelRegion = atlas.authored.sprites.at("access-panel").region;
+		auto const panelRegion = gridRegion(atlas.authored.sprites.at("access-panel"));
 		auto const cropMinV = (float(panelRegion.y) + 0.5f
 			+ progress * float(panelRegion.height - 1)) / float(atlas.height);
 		auto const cropMaxV = (float(panelRegion.y) + 0.5f
@@ -897,7 +905,7 @@ namespace
 		bool refused = false;
 		try
 		{
-			ObjectTileset::load(path);
+			AuthoredObjectTileset::load(path);
 		}
 		catch (std::exception const& error)
 		{

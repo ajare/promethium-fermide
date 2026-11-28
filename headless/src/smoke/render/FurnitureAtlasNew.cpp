@@ -19,6 +19,7 @@
 // gets at the loader seam.
 
 #include "Checks.h"
+#include "AuthoredGridRegions.h"
 
 #include "CatalogueSource.h"
 #include "ObjectTileset.h"
@@ -60,6 +61,21 @@ namespace
 	// The World cell's screen size at the zoom every check here uses.
 	float const kCellWidth = CORE_CELL_WIDTH_PIXELS;
 	float const kLevelHeight = CORE_LEVEL_HEIGHT_PIXELS;
+
+	// The authored tile's own size on the sheet, which is what turns a cell
+	// and a cell-relative content rect into pixels.
+	int const kTileWidth = 128;
+	int const kTileHeight = 320;
+
+	// The pixels the authored grid implies for a tile. #1128 took this out
+	// of the loader - the install draws from the `ImageSet`'s pixels, which
+	// the generator cuts from the same grid - so the arithmetic lives here,
+	// where the check that the committed manifest has not drifted still has
+	// something to compare against.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::region(tile, kTileWidth, kTileHeight);
+	}
 
 	// The fixture World: one Room wide enough for a three-cell sofa and a
 	// four-cell one side by side, one Level high, on Layer 0.
@@ -192,7 +208,7 @@ namespace
 			+ setName);
 		// The registry's paths are relative to the registry file, which sits
 		// in `resources/` beside the manifest.
-		auto const authored = ObjectTileset::load(
+		auto const authored = AuthoredObjectTileset::load(
 			context.fixture("resources/" + tileset));
 		require(!set.imageReference.empty(), setName
 			+ " ImageSet names no paired Image, so its pixel regions have no image");
@@ -387,7 +403,7 @@ namespace
 	void tenRoleTilesAreRegisteredAtFullCellSize(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = ObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		std::set<std::string> const expected{
 			"chair", "chair-L0",
 			"sofa-L0", "sofa-M0", "sofa-R0",
@@ -418,7 +434,8 @@ namespace
 				"'" + name + "' must be drawn at one full World cell");
 			require(near(artwork.offset.x, 0.0f) && near(artwork.offset.y, 0.0f),
 				"'" + name + "' must be drawn at its cell's anchor");
-			require(artwork.region.width == 128 && artwork.region.height == 320,
+			require(artwork.content.width == kTileWidth
+				&& artwork.content.height == kTileHeight,
 				"'" + name + "' must fill its 128x320 authored cell");
 		}
 		// The sheet is the 5x3 grid of full cells the spec states: two rows
@@ -445,12 +462,12 @@ namespace
 			auto const region = set.regions.find(name);
 			require(region != set.regions.end(),
 				"Authored tile '" + name + "' has no generated ImageSet entry");
-			require(region->second.x == sprite.region.x
-				&& region->second.y == sprite.region.y
-				&& region->second.width == sprite.region.width
-				&& region->second.height == sprite.region.height,
+			require(region->second.x == gridRegion(sprite).x
+				&& region->second.y == gridRegion(sprite).y
+				&& region->second.width == gridRegion(sprite).width
+				&& region->second.height == gridRegion(sprite).height,
 				"Generated ImageSet entry for '" + name
-				+ "' drifted from the authored tileset");
+				+ "' drifted from the authored tileset's grid");
 		}
 		// The registry names this tileset for this atlas, as object tiles.
 		require(atlasSetTilesets(context)["FurnitureAtlas"]
@@ -1059,7 +1076,7 @@ namespace
 	void everyShippedFootprintIsCoveredOrRecorded(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = ObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		auto const catalogues = shippedFurnitureCatalogues(context);
 		auto const uncovered = uncoveredFootprints(context);
 		std::set<std::string> recordedGaps;

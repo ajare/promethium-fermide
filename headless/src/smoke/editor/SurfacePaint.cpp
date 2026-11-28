@@ -38,6 +38,7 @@
 //     entry on anything.
 
 #include "Checks.h"
+#include "../render/AtlasInstallForTest.h"
 #include "State.h"
 
 #include "DocumentEdit.h"
@@ -87,13 +88,16 @@ namespace
 	// artwork: `room` and its three declared variants are on the sheet.
 	SectorTileset installAuthoredAtlas(smoke::Context const& context)
 	{
-		auto const atlas = SectorTileset::load(context.fixture(kTileset));
+		auto const atlas = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(atlas.family == SectorTilesetFamily::New,
 			"The authored new set did not install as the New family");
-		setSectorTileset(atlas, static_cast<TextureId>(1));
+		// The drawn pixels come from the `ImageSet` the committed manifest
+		// declares, not from anything the loader resolved (#1128).
+		setSectorTileset(test_install::sectorFromManifest(context, atlas,
+			"SectorAtlas"), static_cast<TextureId>(1));
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "room") == 3,
 			"The installed atlas does not report the family the file declared");
-		return atlas;
+		return test_install::sectorFromManifest(context, atlas, "SectorAtlas");
 	}
 
 	// The viewport pinned to zero offsets and unit zoom, so a drawn quad's

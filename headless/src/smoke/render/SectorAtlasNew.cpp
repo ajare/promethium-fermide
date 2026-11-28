@@ -30,6 +30,7 @@
 // seam ADR 0010 names, or on the refusal a malformed tileset gets at the
 // loader seam.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "DumbwaiterFixture.h"
@@ -265,7 +266,7 @@ namespace
 			== "textures/sectors-new.tileset.yaml",
 			"The atlas-set registry does not name sectors-new.tileset.yaml for "
 			"SectorAtlas");
-		auto const authored = SectorTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(authored.family == SectorTilesetFamily::New,
 			"sectors-new.tileset.yaml did not load as the New family its version 2 "
 			"format declares");
@@ -291,7 +292,7 @@ namespace
 			// into `surfaces` here would install something the stack does
 			// not, and would make the surface query answer yes for a frame
 			// (#1054).
-			if (authored.overlays.count(name) > 0)
+			if (authored.overlayNames.count(name) > 0)
 				installed.overlays.emplace(name, artwork.region);
 			else installed.surfaces.emplace(name, artwork.region);
 		}
@@ -502,16 +503,16 @@ namespace
 	void tenFullCellTilesAreRegistered(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = SectorTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
 		// Ten bases each declaring a family of three, plus the two flat
 		// surfaces standing alone with no family of their own.
-		require(authored.surfaces.size()
+		require(authored.surfaceNames.size()
 				== kSurfaces.size() * 4 + kFlatSurfaces.size(),
-			"SectorAtlas authors " + std::to_string(authored.surfaces.size())
+			"SectorAtlas authors " + std::to_string(authored.surfaceNames.size())
 			+ " surfaces; ten bases with three authored variants under each "
 			"plus two flat surfaces is forty-two");
 		for (auto const& name : allSurfaceBases())
-			require(authored.surfaces.count(name),
+			require(authored.surfaceNames.count(name),
 				"SectorAtlas registers no '" + name + "' surface");
 		// The twelve families are lanes of four cells, stacked two to a row
 		// down the left of the sheet. The doorframe block stands to their
@@ -530,7 +531,7 @@ namespace
 		for (auto const& name : allSurfaceBases())
 		{
 			auto const& base = authored.cells.at(name);
-			int const steps = authored.variantCount(name) == 0 ? 0 : 3;
+			int const steps = authored.variantCounts.count(name) == 0 ? 0 : 3;
 			for (int step = 1; step <= steps; ++step)
 			{
 				auto const variant = name + "-V" + std::to_string(step);
@@ -556,27 +557,27 @@ namespace
 				"'" + name + "' must be drawn at one full World cell");
 			require(near(artwork.offset.x, 0.0f) && near(artwork.offset.y, 0.0f),
 				"'" + name + "' must be drawn at its cell's anchor");
-			require(artwork.region.width == 128 && artwork.region.height == 320,
+			require(artwork.content.width == 128 && artwork.content.height == 320,
 				"'" + name + "' must fill its 128x320 authored cell");
 		}
 		// No boundary artwork in the set at all.
-		require(authored.boundaries.empty(),
+		require(authored.boundaryNames.empty(),
 			"SectorAtlas carries boundary strips; the new set draws none");
 		// The doorframes are in the set, and in the overlays map rather than
 		// the surfaces map: a frame is a tile of this atlas and not a surface
 		// a Sector is authored with (#1054).
-		require(authored.overlays.size()
+		require(authored.overlayNames.size()
 				== kDoorframes.size() + kWindowframes.size(),
-			"SectorAtlas authors " + std::to_string(authored.overlays.size())
+			"SectorAtlas authors " + std::to_string(authored.overlayNames.size())
 			+ " overlays; the doorframe block is six, one per opening width, "
 			"height class and role, and the windowframe block carries the "
 			"whole role grid on top of them - fifteen tiles, sixteen cells "
 			"less the all-middle one that asks for no tile");
 		for (auto const& name : kDoorframes)
 		{
-			require(authored.overlays.count(name),
+			require(authored.overlayNames.count(name),
 				"SectorAtlas authors no doorframe '" + name + "'");
-			require(authored.surfaces.count(name) == 0,
+			require(authored.surfaceNames.count(name) == 0,
 				"The doorframe '" + name + "' is authored as a Sector surface");
 			require(authored.tiles.count(name),
 				"The doorframe '" + name
@@ -592,17 +593,18 @@ namespace
 		// lowest in the window.
 		for (auto const& name : kWindowframes)
 		{
-			require(authored.overlays.count(name),
+			require(authored.overlayNames.count(name),
 				"SectorAtlas authors no windowframe '" + name + "'");
-			require(authored.surfaces.count(name) == 0,
+			require(authored.surfaceNames.count(name) == 0,
 				"The windowframe '" + name + "' is authored as a Sector surface");
 			require(authored.tiles.count(name),
 				"The windowframe '" + name
 				+ "' is not in the tile map the install pairs against the "
 				"manifest");
 			auto const want = kWindowframeCells.at(name);
-			require(authored.overlays.at(name).x == static_cast<int>(want.column) * 128
-					&& authored.overlays.at(name).y == static_cast<int>(want.row) * 320,
+			auto const placed = authored_grid::newSheetRegion(authored.tiles.at(name));
+			require(placed.x == static_cast<int>(want.column) * 128
+					&& placed.y == static_cast<int>(want.row) * 320,
 				name + " is not in the windowframe block's cell for its role: "
 				"the block's columns are 8..11 for S/L/M/R and its rows are "
 				"2..5 for S/T/M/B from the top of the block down, so it "
@@ -615,7 +617,7 @@ namespace
 		// about the wall, and an authored name the render path never asks
 		// for reads as unfinished art.
 		for (auto const* wall : { "room", "corridor", "facade" })
-			for (auto const& [name, artwork] : authored.overlays)
+			for (auto const& name : authored.overlayNames)
 				require(name.find(std::string("doorframe-") + wall + "-")
 						== std::string::npos,
 					"SectorAtlas authors the wall-keyed doorframe '" + name
@@ -624,7 +626,7 @@ namespace
 		// The same refusal for the windowframe, so the wall cannot come
 		// back under the new name either.
 		for (auto const* wall : { "room", "corridor", "facade" })
-			for (auto const& [name, artwork] : authored.overlays)
+			for (auto const& name : authored.overlayNames)
 				require(name.find(std::string("windowframe-") + wall + "-")
 						== std::string::npos,
 					"SectorAtlas authors the wall-keyed windowframe '" + name
@@ -656,10 +658,11 @@ namespace
 			auto const region = set.regions.find(name);
 			require(region != set.regions.end(),
 				"Authored tile '" + name + "' has no generated ImageSet entry");
-			require(region->second.x == artwork.region.x
-				&& region->second.y == artwork.region.y
-				&& region->second.width == artwork.region.width
-				&& region->second.height == artwork.region.height,
+			auto const authoredRegion = authored_grid::newSheetRegion(artwork);
+			require(region->second.x == authoredRegion.x
+				&& region->second.y == authoredRegion.y
+				&& region->second.width == authoredRegion.width
+				&& region->second.height == authoredRegion.height,
 				"Generated ImageSet entry for '" + name
 				+ "' drifted from the authored tileset");
 		}
@@ -1138,7 +1141,7 @@ namespace
 		auto const path = writeTileset(context, tag, yaml);
 		try
 		{
-			SectorTileset::load(path);
+			AuthoredSectorTileset::load(path);
 		}
 		catch (std::exception const& error)
 		{
@@ -1252,23 +1255,23 @@ namespace
 			std::ofstream out(path, std::ios::binary | std::ios::trunc);
 			out << overlayTilesetYaml("doorframe-room-1r-L0");
 		}
-		auto const set = SectorTileset::load(path);
-		require(set.surfaces.size() == allSurfaceBases().size(),
-			"The overlay set carries " + std::to_string(set.surfaces.size())
+		auto const set = AuthoredSectorTileset::load(path);
+		require(set.surfaceNames.size() == allSurfaceBases().size(),
+			"The overlay set carries " + std::to_string(set.surfaceNames.size())
 			+ " surfaces; the twelve bases were expected");
-		require(set.overlays.size() == 1,
-			"The overlay set carries " + std::to_string(set.overlays.size())
+		require(set.overlayNames.size() == 1,
+			"The overlay set carries " + std::to_string(set.overlayNames.size())
 			+ " overlays; one was authored");
-		require(set.overlays.count("doorframe-room-1r-L0") == 1,
+		require(set.overlayNames.count("doorframe-room-1r-L0") == 1,
 			"The authored overlay is not in the overlay map");
 		require(set.tiles.size() == allSurfaceBases().size() + 1,
 			"The tile map the install pairs against the manifest holds "
 			+ std::to_string(set.tiles.size()) + " tiles instead of the twelve "
 			"surfaces plus the overlay");
 		// And the shipped set still loads with its doorframe block intact.
-		auto const without = SectorTileset::load(
+		auto const without = AuthoredSectorTileset::load(
 			context.fixture(kTileset));
-		require(!without.overlays.empty(),
+		require(!without.overlayNames.empty(),
 			"The shipped set lost its doorframe block");
 	}
 
@@ -1293,23 +1296,23 @@ namespace
 				Spelling{ "overlays-null", "overlays:\n" },
 				Spelling{ "overlays-empty-map", "overlays: {}\n" } })
 		{
-			SectorTileset set{};
+			AuthoredSectorTileset set{};
 			std::string refusal;
 			try
 			{
-				set = SectorTileset::load(writeTileset(context, shape.tag,
+				set = AuthoredSectorTileset::load(writeTileset(context, shape.tag,
 					tenSurfaceTilesetYaml() + shape.clause));
 			}
 			catch (std::exception const& error) { refusal = error.what(); }
 			require(refusal.empty(), "A set whose `overlays` is " + shape.tag
 				+ " was refused: " + refusal);
-			require(set.surfaces.size() == allSurfaceBases().size(),
+			require(set.surfaceNames.size() == allSurfaceBases().size(),
 				"A set whose `overlays` is " + shape.tag + " carries "
-				+ std::to_string(set.surfaces.size()) + " surfaces; the twelve "
+				+ std::to_string(set.surfaceNames.size()) + " surfaces; the twelve "
 				"bases were expected");
-			require(set.overlays.empty(),
+			require(set.overlayNames.empty(),
 				"A set whose `overlays` is " + shape.tag + " gained "
-				+ std::to_string(set.overlays.size()) + " overlays; the shape "
+				+ std::to_string(set.overlayNames.size()) + " overlays; the shape "
 				"authors none");
 			require(set.tiles.size() == allSurfaceBases().size(),
 				"A set whose `overlays` is " + shape.tag + " carries "
@@ -1349,12 +1352,12 @@ namespace
 	void loaderStillReadsAPopulatedOverlaysMap(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const set = SectorTileset::load(writeTileset(context,
+		auto const set = AuthoredSectorTileset::load(writeTileset(context,
 			"overlays-populated", overlayTilesetYaml("doorframe-room-1r-L0")));
-		require(set.overlays.size() == 1
-				&& set.overlays.count("doorframe-room-1r-L0") == 1,
+		require(set.overlayNames.size() == 1
+				&& set.overlayNames.count("doorframe-room-1r-L0") == 1,
 			"A populated `overlays` map read back as "
-			+ std::to_string(set.overlays.size()) + " overlays");
+			+ std::to_string(set.overlayNames.size()) + " overlays");
 		require(set.tiles.size() == allSurfaceBases().size() + 1,
 			"A populated `overlays` map left the tile map at "
 			+ std::to_string(set.tiles.size()) + " tiles");
@@ -1391,10 +1394,10 @@ namespace
 		out << tilesetYaml(allSurfaceBases());
 		out.close();
 		require(bool(out), "Could not write the fixture tileset: " + path.string());
-		auto const loaded = SectorTileset::load(path);
-		require(loaded.surfaces.size() == allSurfaceBases().size(),
+		auto const loaded = AuthoredSectorTileset::load(path);
+		require(loaded.surfaceNames.size() == allSurfaceBases().size(),
 			"A conforming set did not load all ten surfaces");
-		require(loaded.boundaries.empty(),
+		require(loaded.boundaryNames.empty(),
 			"A conforming version 2 set gained boundary regions");
 		for (auto const& [name, artwork] : loaded.tiles)
 		{
@@ -1450,19 +1453,19 @@ namespace
 	void loaderReadsEachVariantAtItsAuthoredCell(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const loaded = SectorTileset::load(
+		auto const loaded = AuthoredSectorTileset::load(
 			writeTileset(context, "family-fits", familyTilesetYaml(3, 42)));
-		require(loaded.surfaces.size()
+		require(loaded.surfaceNames.size()
 				== kSurfaces.size() * 4 + kFlatSurfaces.size(),
 			"A conforming family set did not load forty-two tiles: "
-				+ std::to_string(loaded.surfaces.size()));
+				+ std::to_string(loaded.surfaceNames.size()));
 		int expectedColumn = 0;
 		for (auto const& name : kSurfaces)
 		{
 			auto const& base = loaded.tiles.at(name);
-			require(base.region.x == expectedColumn * 128,
-				"'" + name + "' does not resolve at the cell it authored");
-			require(loaded.variantCount(name) == 3,
+			require(base.cell.column == expectedColumn,
+				"'" + name + "' was not read at the cell it authored");
+			require(loaded.variantCounts.at(name) == 3,
 				"'" + name + "' reports no count after a load that declared three");
 			++expectedColumn;
 			for (int step = 1; step <= 3; ++step)
@@ -1470,11 +1473,11 @@ namespace
 				auto const variant = name + "-V" + std::to_string(step);
 				require(loaded.tiles.count(variant), variant + " was not loaded");
 				auto const& loadedVariant = loaded.tiles.at(variant);
-				require(loadedVariant.region.x == expectedColumn * 128
-						&& loadedVariant.region.y == 0,
-					variant + " does not resolve at the cell it authored");
-				require(loadedVariant.region.width == base.region.width
-						&& loadedVariant.region.height == base.region.height,
+				require(loadedVariant.cell.column == expectedColumn
+						&& loadedVariant.cell.row == 0,
+					variant + " was not read at the cell it authored");
+				require(loadedVariant.content.width == base.content.width
+						&& loadedVariant.content.height == base.content.height,
 					variant + " cuts different content than its base cuts");
 				require(loadedVariant.offset.x == base.offset.x
 						&& loadedVariant.offset.y == base.offset.y
@@ -1572,22 +1575,61 @@ namespace
 		smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const old = SectorTileset::load(
+		auto const old = AuthoredSectorTileset::load(
 			context.fixture("resources/textures/sectors.tileset.yaml"));
-		require(old.boundaries.size() == 4,
+		require(old.boundaryNames.size() == 4,
 			"The version 1 sector tileset no longer carries the four boundary "
 			"strips it was authored with");
-		require(!old.surfaces.count("airlock"),
+		require(!old.surfaceNames.count("airlock"),
 			"The version 1 set gained an Airlock tile; the fallback below would "
 			"no longer be proving anything");
-		setSectorTileset(old, static_cast<TextureId>(1));
+		// Installed the way the application installs it: the drawn pixels come
+		// from a manifest, and the names and family from the tileset. The v1
+		// file authors sheet-absolute rectangles for a draft sheet its own
+		// header says nothing reads at runtime, and the committed
+		// StationAtlas `ImageSet` names only `corridor` - which would leave
+		// the Dumbwaiter below reaching for a `lift` that was never installed
+		// and drawing nothing. That is a fact about this one theme's manifest,
+		// not about the borrow rule this check is about, so the regions below
+		// stand in for a complete Station theme: one full World cell per
+		// surface the v1 file names, so every surface the rule reaches for is
+		// there to be reached (#1128).
+		AtlasPixelRegions stationRegions;
+		int stationColumn = 0;
+		for (auto const& name : old.surfaceNames)
+		{
+			stationRegions.emplace(name, AtlasPixelRegion{
+				(stationColumn % 8) * 128, (stationColumn / 8) * 320,
+				128, 320 });
+			++stationColumn;
+		}
+		require(stationRegions.count("lift") > 0,
+			"The stand-in Station manifest does not declare the lift the "
+			"Dumbwaiter borrows, so the check below would be proving nothing");
+		SectorTileset installed;
+		installed.width = old.width;
+		installed.height = old.height;
+		installed.family = old.family;
+		installed.variantCounts = old.variantCounts;
+		installed.tiles = installAtlasTiles(old.tiles, stationRegions,
+			old.width, old.height, "StationAtlas");
+		for (auto const& [name, artwork] : installed.tiles)
+		{
+			if (old.overlayNames.count(name) > 0)
+				installed.overlays.emplace(name, artwork.region);
+			else installed.surfaces.emplace(name, artwork.region);
+		}
+		require(installed.surfaces.count("corridor") > 0,
+			"StationAtlas installed without its corridor tile, so the borrow "
+			"below would be falling back to nothing at all");
+		setSectorTileset(installed, static_cast<TextureId>(1));
 		for (auto const& surface : { "airlock", "chamber", "dumbwaiter" })
 		{
 			auto const fixture = fixtureFor(surface);
 			require(fixture.sector != nullptr,
 				"No Sector was built for the '" + std::string(surface) + "' surface");
 			auto const tiles = surfaceTiles(fixture.sector,
-				fixture.sector->getLayerIndex(), old);
+				fixture.sector->getLayerIndex(), installed);
 			require(tiles.size() == 1
 					&& (tiles.front() == "corridor" || tiles.front() == "lift"),
 				"An older atlas left the " + std::string(surface) + " Sector on "

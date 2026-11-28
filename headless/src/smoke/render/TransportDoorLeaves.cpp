@@ -36,6 +36,7 @@
 // is what proves the leaves really came from the atlas rather than from
 // the fallback that would have hidden an absent tile.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -150,10 +151,22 @@ namespace
 
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
+		// The set the install produced. This is the half that has pixels:
+		// a check that reads a drawn region back off a quad matches against
+		// this, while a check that reads what the author declared matches
+		// against `authored` (#1128).
+		ObjectTileset installed;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -164,7 +177,7 @@ namespace
 			"The application manifest registers no ObjectAtlas ImageSet");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(context.fixture(kTileset));
+		atlas.authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
 		atlas.height = atlas.authored.height;
@@ -173,14 +186,14 @@ namespace
 
 	NewObjectsAtlas installNewObjectsAtlas(smoke::Context const& context)
 	{
-		auto const atlas = loadNewObjectsAtlas(context);
-		auto const tiles = installAtlasTiles(atlas.authored.sprites, atlas.regions,
-			atlas.width, atlas.height, "ObjectAtlas");
+		auto atlas = loadNewObjectsAtlas(context);
 		ObjectTileset installed;
 		installed.width = atlas.width;
 		installed.height = atlas.height;
-		installed.sprites = tiles;
-		setObjectTileset(std::move(installed), static_cast<TextureId>(1));
+		installed.sprites = installAtlasTiles(atlas.authored.sprites,
+			atlas.regions, atlas.width, atlas.height, "ObjectAtlas");
+		setObjectTileset(installed, static_cast<TextureId>(1));
+		atlas.installed = std::move(installed);
 		return atlas;
 	}
 
@@ -500,7 +513,7 @@ namespace
 				+ " reports itself Shuttle-owned");
 
 			auto const drawing = renderLanding(scene);
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			wearsOnly(quads, {"door-lift-L0"}, ordinary, scene.what);
 			require(fallbackLeafFills(drawing).empty(), scene.what
 				+ " fell back to the primitive leaf fill with the Objects atlas "
@@ -519,7 +532,7 @@ namespace
 
 		auto const scene = buildLiftLanding("Corridor", 2);
 		auto const drawing = renderLanding(scene);
-		auto const quads = objectQuads(drawing, atlas.authored);
+		auto const quads = objectQuads(drawing, atlas.installed);
 
 		auto const left = byTile(quads, "door-lift-L0");
 		auto const right = byTile(quads, "door-lift-R0");
@@ -576,7 +589,7 @@ namespace
 			"A Shuttle landing reports itself Lift-owned");
 
 		auto const drawing = renderLanding(scene);
-		auto const quads = objectQuads(drawing, atlas.authored);
+		auto const quads = objectQuads(drawing, atlas.installed);
 		auto const ordinary = stringsOf(kOrdinaryFamily, std::size(kOrdinaryFamily));
 		auto const lift = stringsOf(kLiftFamily, std::size(kLiftFamily));
 		wearsOnly(quads, {"door-shuttle-L0"}, ordinary, scene.what);
@@ -613,7 +626,7 @@ namespace
 				scene.what + " reports itself transport-owned");
 
 			auto const drawing = renderLanding(scene);
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			wearsOnly(quads, {"door-L0"}, transport, scene.what);
 			wearsOnly(quads, {"door-L0"}, shuttle, scene.what);
 

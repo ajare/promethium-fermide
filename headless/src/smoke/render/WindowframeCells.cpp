@@ -84,6 +84,7 @@
 #include "Checks.h"
 
 #include "DrawTypes.h"
+#include "AtlasInstallForTest.h"
 #include "Render.h"
 #include "ObjectTileset.h"
 #include "SectorDrawSheet.h"
@@ -255,6 +256,9 @@ namespace
 		add("booth-window-shutter", kCellWidth, kCellHeight, 1.0f, 1.0f);
 		add("booth-window-open", kCellWidth, kCellHeight, 1.0f, 1.0f);
 		art.width = column * kCellWidth;
+		// This sheet is built by hand rather than loaded, so it is already on
+		// the installed side of the seam: every region in it was written
+		// here, and nothing was resolved on the way in (#1128).
 		gObjectArt = art;
 		setObjectTileset(std::move(art), static_cast<TextureId>(2));
 		require(hasObjectTileset(),
@@ -314,7 +318,7 @@ namespace
 	// the version 1 required-tile contract still names.
 	void installVersionOneObjectArt(smoke::Context const& context)
 	{
-		auto art = ObjectTileset::load(
+		auto art = AuthoredObjectTileset::load(
 			context.fixture("resources/textures/objects.tileset.yaml"));
 		require(!art.declaresRenderSemantics,
 			"The version 1 object tileset reports declared render semantics, so "
@@ -329,8 +333,8 @@ namespace
 			require(art.sprites.count(name) != 0, std::string{ "The version 1 "
 				"set carries no '" } + name + "', so there is no pane-sized "
 				"glass art left for the fallback to draw");
-		gObjectArt = art;
-		setObjectTileset(std::move(art), static_cast<TextureId>(2));
+		gObjectArt = test_install::fromGrid(art, test_install::kV1TileWidth, test_install::kV1TileHeight);
+		setObjectTileset(gObjectArt, static_cast<TextureId>(2));
 		require(hasObjectTileset(),
 			"The version 1 Object atlas did not install, so the pane below has "
 			"no Objects artwork to resolve at all");

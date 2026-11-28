@@ -153,7 +153,7 @@ namespace
 			== "textures/sectors-new.tileset.yaml",
 			"The atlas-set registry does not name sectors-new.tileset.yaml for "
 			"SectorAtlas");
-		auto const authored = SectorTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(authored.family == SectorTilesetFamily::New,
 			"sectors-new.tileset.yaml did not load as the New family its version 2 "
 			"format declares");
@@ -170,7 +170,7 @@ namespace
 			// doorframe is a tile of this atlas but not a Sector surface,
 			// and a test install that copied it into `surfaces` would be
 			// installing something the stack never installs (#1054).
-			if (authored.overlays.count(name) > 0)
+			if (authored.overlayNames.count(name) > 0)
 				installed.overlays.emplace(name, artwork.region);
 			else installed.surfaces.emplace(name, artwork.region);
 		}

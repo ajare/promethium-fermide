@@ -56,10 +56,12 @@ std::optional<std::string> variantBaseOf(std::string const& name)
 // relative to its own cell.
 //
 // The content rectangle stays relative rather than being folded into an
-// absolute region on the way in because a variant takes its base's content
+// absolute region on the way out because a variant takes its base's content
 // and stands it on the variant's *own* cell. Content that had already been
 // anchored to the base's cell could not move with the variant, and the cell
-// is the one thing a variant authors.
+// is the one thing a variant authors. Nothing downstream un-relativises it
+// either: the drawn rectangle is the `ImageSet` manifest's, resolved at
+// build time and never recomputed here (#1128).
 struct AuthoredSprite
 {
     std::string name;
@@ -318,16 +320,18 @@ AuthoredTileGrid loadAuthoredTileGrid(YAML::Node const& root,
             requireContentFits(sprite.name, sprite.column, geometry->content);
             ++authoredVariants[*sprite.base];
         }
-        TileArtwork artwork{};
-        // The base's content rectangle, stood on this sprite's own cell.
-        // That is the whole of the difference between a base and its
-        // variant: the same picture, somewhere else on the sheet.
-        artwork.region = { geometry->content.x + sprite.column * tw,
-            geometry->content.y + sprite.row * th,
-            geometry->content.width, geometry->content.height };
-        artwork.offset = geometry->offset;
-        artwork.drawnSize = geometry->drawnSize;
-        if (!grid.tiles.emplace(sprite.name, artwork).second)
+        AuthoredTile tile{};
+        // This sprite's own cell, with the base's content rectangle measured
+        // inside it. That is the whole of the difference between a base and
+        // its variant: the same picture, somewhere else on the sheet. Where
+        // those pixels are is said nowhere here - the `ImageSet` manifest
+        // declares them, once, at build time, and `installAtlasTiles()` is
+        // the only place one is chosen (#1128).
+        tile.cell = { sprite.column, sprite.row };
+        tile.content = geometry->content;
+        tile.offset = geometry->offset;
+        tile.drawnSize = geometry->drawnSize;
+        if (!grid.tiles.emplace(sprite.name, tile).second)
             throw std::runtime_error("Duplicate " + tileNoun);
     }
 

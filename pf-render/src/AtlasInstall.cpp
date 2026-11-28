@@ -63,7 +63,7 @@ namespace pf::render
 		// silently loading the wrong shape.
 		struct AuthoredAtlasTiles
 		{
-			TileArtworkMap tiles;
+			AuthoredTileMap tiles;
 			bool declaresRenderSemantics{ false };
 			// The family the sector loader read out of the file's `version`.
 			// Only the sector format has one that means anything; the object
@@ -109,19 +109,15 @@ namespace pf::render
 				// `corridor-V2` region does not say that `corridor` declared
 				// three of them, and the editor sizes its swatch strip from
 				// that number rather than from a constant (#1038).
-				auto set = SectorTileset::load(authored.path);
-				// Which names are overlays travels as a set of names rather
-				// than as the overlay map itself: the install pairs the
-				// regions through `tiles`, and all the Sector slot has to
-				// decide is which side of the `surfaces` line each name
-				// falls on (#1054).
-				std::set<std::string> overlayNames;
-				for (auto const& entry : set.overlays)
-					overlayNames.insert(entry.first);
+				auto set = AuthoredSectorTileset::load(authored.path);
+				// Which names are overlays comes straight out of the authored
+				// set as names: the install pairs the regions through `tiles`,
+				// and all the Sector slot has to decide is which side of the
+				// `surfaces` line each name falls on (#1054, #1128).
 				return { std::move(set.tiles), false, set.family,
-					std::move(set.variantCounts), std::move(overlayNames) };
+					std::move(set.variantCounts), std::move(set.overlayNames) };
 			}
-			auto set = ObjectTileset::load(authored.path);
+			auto set = AuthoredObjectTileset::load(authored.path);
 			AuthoredAtlasTiles result;
 			result.tiles = std::move(set.sprites);
 			result.declaresRenderSemantics = set.declaresRenderSemantics;
@@ -462,6 +458,14 @@ namespace pf::render
 		}
 		catch (std::exception const& exception) { error = exception.what(); }
 		if (enforceObjectContract && tiles.declaresRenderSemantics && error.empty())
+			// The contract asks two questions of one map: whether the
+			// atlas actually carries each required tile, which is a fact
+			// about the pairing and not about the tileset - a tile the
+			// `ImageSet` never declared is not installed, however loudly
+			// the tileset authored it - and whether the drawn size and
+			// render offset that pairing carries are the ones the object
+			// renderer draws at, which come from the tileset unchanged
+			// (#1022, #1128).
 			error = checkObjectAtlasContract(setName, tiles.sprites);
 		// A set that cannot carry the object geometry is not installed at
 		// all. Installing it and reporting the problem afterwards would

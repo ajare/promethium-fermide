@@ -40,6 +40,7 @@
 // really came from the atlas rather than from the fallback that would have
 // hidden an absent tile.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -174,10 +175,22 @@ namespace
 
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
+		// The set the install produced. This is the half that has pixels:
+		// a check that reads a drawn region back off a quad matches against
+		// this, while a check that reads what the author declared matches
+		// against `authored` (#1128).
+		ObjectTileset installed;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -188,7 +201,7 @@ namespace
 			"The application manifest registers no ObjectAtlas ImageSet");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(context.fixture(kTileset));
+		atlas.authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
 		atlas.height = atlas.authored.height;
@@ -197,14 +210,14 @@ namespace
 
 	NewObjectsAtlas installNewObjectsAtlas(smoke::Context const& context)
 	{
-		auto const atlas = loadNewObjectsAtlas(context);
-		auto const tiles = installAtlasTiles(atlas.authored.sprites, atlas.regions,
-			atlas.width, atlas.height, "ObjectAtlas");
+		auto atlas = loadNewObjectsAtlas(context);
 		ObjectTileset installed;
 		installed.width = atlas.width;
 		installed.height = atlas.height;
-		installed.sprites = tiles;
-		setObjectTileset(std::move(installed), static_cast<TextureId>(1));
+		installed.sprites = installAtlasTiles(atlas.authored.sprites,
+			atlas.regions, atlas.width, atlas.height, "ObjectAtlas");
+		setObjectTileset(installed, static_cast<TextureId>(1));
+		atlas.installed = std::move(installed);
 		return atlas;
 	}
 
@@ -560,7 +573,7 @@ namespace
 				"The tall fixture reports itself transport-owned");
 
 			auto const drawing = renderLanding(scene);
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 
 			std::vector<std::string> expected{ "door-tall-L0" };
 			if (width == 2u) expected.push_back("door-tall-R0");
@@ -675,7 +688,7 @@ namespace
 			{
 				driveTo(scene.door, fraction);
 				auto const drawing = renderLanding(scene);
-				auto const quads = objectQuads(drawing, atlas.authored);
+				auto const quads = objectQuads(drawing, atlas.installed);
 				auto const label = std::to_string(width) + "-cell "
 					+ styleName(style) + " at " + std::to_string(fraction) + " open";
 
@@ -795,15 +808,15 @@ namespace
 		{
 			driveTo(tall.door, fraction);
 			driveTo(regular.door, fraction);
-			auto const tallQuads = objectQuads(renderLanding(tall), atlas.authored);
+			auto const tallQuads = objectQuads(renderLanding(tall), atlas.installed);
 			auto const regularQuads = objectQuads(renderLanding(regular),
-				atlas.authored);
+				atlas.installed);
 
 			driveTo(tall.door, 0.0f);
 			driveTo(regular.door, 0.0f);
-			auto const tallClosed = objectQuads(renderLanding(tall), atlas.authored);
+			auto const tallClosed = objectQuads(renderLanding(tall), atlas.installed);
 			auto const regularClosed = objectQuads(renderLanding(regular),
-				atlas.authored);
+				atlas.installed);
 
 			auto const risen = [](std::vector<DrawnQuad> const& open,
 				std::vector<DrawnQuad> const& closed, std::string const& tile,
@@ -862,7 +875,7 @@ namespace
 				auto const closed = renderLanding(scene);
 				std::vector<std::string> expected{ "door-L0" };
 				if (width == 2u) expected.push_back("door-R0");
-				wearsOnly(objectQuads(closed, atlas.authored), expected, tall,
+				wearsOnly(objectQuads(closed, atlas.installed), expected, tall,
 					scene.what + " closed");
 				require(fallbackLeafFills(closed).empty(), scene.what
 					+ " closed fell back to the primitive leaf fill with the "
@@ -874,7 +887,7 @@ namespace
 				// what is drawn is still clipped to the regular doorway.
 				driveTo(scene.door, 0.5f);
 				auto const drawing = renderLanding(scene);
-				auto const quads = objectQuads(drawing, atlas.authored);
+				auto const quads = objectQuads(drawing, atlas.installed);
 				require(!quads.empty(), scene.what
 					+ " at 0.5 open emitted no leaf artwork at all");
 				for (auto const& tile : tall)
@@ -934,7 +947,7 @@ namespace
 
 			// As authored: regular height, own family.
 			{
-				auto const quads = objectQuads(renderLanding(scene), atlas.authored);
+				auto const quads = objectQuads(renderLanding(scene), atlas.installed);
 				wearsOnly(quads, { scene.door->isLiftOwned() ? "door-lift-L0"
 						: "door-shuttle-L0" },
 					tall, scene.what);
@@ -946,7 +959,7 @@ namespace
 				scene.what + " could not be forced Tall, so the probe below "
 				"proves nothing");
 			auto const drawing = renderLanding(scene);
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			wearsOnly(quads, { scene.door->isLiftOwned() ? "door-lift-L0"
 					: "door-shuttle-L0" },
 				tall, scene.what + " with its height forced Tall");
@@ -991,7 +1004,7 @@ namespace
 				scene.what + " reports itself transport-owned");
 
 			auto const drawing = renderLanding(scene);
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			std::vector<std::string> expected{ "door-tall-L0" };
 			if (width >= 2u) expected.push_back("door-tall-R0");
 			wearsOnly(quads, expected, ordinary, scene.what);
@@ -1008,7 +1021,7 @@ namespace
 		auto const control = buildFacadeLanding(1, core::Door::Height::Regular,
 			core::Door::OpenStyle::OpenUp);
 		auto const controlDrawing = renderLanding(control);
-		wearsOnly(objectQuads(controlDrawing, atlas.authored),
+		wearsOnly(objectQuads(controlDrawing, atlas.installed),
 			{ "door-L0" }, stringsOf(kTallFamily, std::size(kTallFamily)),
 			control.what);
 	}

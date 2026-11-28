@@ -23,6 +23,7 @@
 #include "Checks.h"
 
 #include "AgentPoseTestAccess.h"
+#include "AuthoredGridRegions.h"
 #include "ObjectTileset.h"
 #include "Render.h"
 #include "TileArtwork.h"
@@ -83,7 +84,19 @@ namespace
 	std::vector<std::string> const kOverWidePoses{ "lying", "crawling" };
 
 	int const kCellWidth = 128;
+	int const kCellHeight = 320;
 	int const kOverWideContentWidth = 144;
+
+	// The pixels the authored grid implies for a tile: the cell it stands
+	// on, with the content rect measured inside it in tiles. #1128 took
+	// this arithmetic out of the loader - the install draws from the
+	// `ImageSet`'s pixels, which the generator cuts from the same grid -
+	// so it lives here now, where the checks that speak of cells and
+	// overhang still need to say where a tile's art sits on the sheet.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::region(tile, kCellWidth, kCellHeight);
+	}
 
 	std::string tileName(std::string const& appearance, std::string const& pose)
 	{
@@ -214,7 +227,7 @@ namespace
 			+ setName);
 		// The registry's paths are relative to the registry file, which sits
 		// in `resources/` beside the manifest.
-		auto const authored = ObjectTileset::load(
+		auto const authored = AuthoredObjectTileset::load(
 			context.fixture("resources/" + tileset));
 		ObjectTileset installed;
 		installed.width = authored.width;
@@ -394,7 +407,7 @@ namespace
 	void twentyTilesAreRegistered(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = ObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		require(authored.sprites.size() == kAppearances.size() * kPoses.size(),
 			"AgentAtlas authors " + std::to_string(authored.sprites.size())
 			+ " tiles; four appearances x five Poses is twenty");
@@ -442,12 +455,12 @@ namespace
 			auto const region = set.regions.find(name);
 			require(region != set.regions.end(),
 				"Authored tile '" + name + "' has no generated ImageSet entry");
-			require(region->second.x == artwork.region.x
-				&& region->second.y == artwork.region.y
-				&& region->second.width == artwork.region.width
-				&& region->second.height == artwork.region.height,
+			require(region->second.x == gridRegion(artwork).x
+				&& region->second.y == gridRegion(artwork).y
+				&& region->second.width == gridRegion(artwork).width
+				&& region->second.height == gridRegion(artwork).height,
 				"Generated ImageSet entry for '" + name
-				+ "' drifted from the authored tileset");
+				+ "' drifted from the authored tileset's grid");
 		}
 		// The registry names this tileset for this atlas, as object tiles.
 		require(atlasSetTilesets(context)["AgentAtlas"]
@@ -530,21 +543,22 @@ namespace
 	void overWidePoseTilesResolveAcrossAdjacentCells(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = ObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 
 		// Each over-wide tile starts inside its own authored cell and ends
 		// inside the neighbour's, which is the whole content of "may span
-		// adjacent cells" as the loader states it.
+		// adjacent cells" as the authored file states it.
 		for (auto const& pose : kOverWidePoses)
 			for (auto const& appearance : kAppearances)
 			{
-				auto const& region = authored.sprites.at(tileName(appearance, pose)).region;
+				auto const& tile = authored.sprites.at(tileName(appearance, pose));
+				auto const region = gridRegion(tile);
 				require(region.width == kOverWideContentWidth,
 					"'" + tileName(appearance, pose) + "' is "
 					+ std::to_string(region.width) + "px wide, not the 144px that "
 					"makes it exceed one cell");
 				auto const cell = region.x / kCellWidth;
-				require(region.x % kCellWidth < kCellWidth,
+				require(tile.content.x >= 0 && tile.content.x < kCellWidth,
 					"'" + tileName(appearance, pose) + "' does not start inside its "
 					"own authored cell");
 				require(region.x + region.width > (cell + 1) * kCellWidth,
@@ -558,8 +572,8 @@ namespace
 			for (auto const& second : authored.sprites)
 			{
 				if (first.first == second.first) continue;
-				auto const& a = first.second.region;
-				auto const& b = second.second.region;
+				auto const a = gridRegion(first.second);
+				auto const b = gridRegion(second.second);
 				auto const overlapX = std::min(a.x + a.width, b.x + b.width)
 					- std::max(a.x, b.x);
 				auto const overlapY = std::min(a.y + a.height, b.y + b.height)
@@ -581,7 +595,7 @@ namespace
 		require(standing.drawn && standing.tile == "human-standing",
 			"The Human Standing body did not draw for the over-wide comparison");
 		auto const standingTile =
-			authored.sprites.at("human-standing").region.width;
+			gridRegion(authored.sprites.at("human-standing")).width;
 
 		for (auto const& pose : kOverWidePoses)
 		{
@@ -874,7 +888,7 @@ namespace
 	// from #1018 to #1028.
 	void everyAppearanceRowIsWornOrReserved(smoke::Context const& context)
 	{
-		auto const authored = ObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		auto const worn = appearancesWornByShippedTypes(context);
 		auto const reserved = reservedAppearances(context);
 

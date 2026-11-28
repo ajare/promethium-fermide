@@ -1,6 +1,7 @@
 #include "Checks.h"
 #include "Render.h"
 #include "WorldDrawList.h"
+#include "AtlasInstallForTest.h"
 #include "ObjectTileset.h"
 #include "UISettings.h"
 #include "core/AirlockTransit.h"
@@ -17,8 +18,8 @@ namespace
 {
 	void chamber(smoke::Context const& context)
 	{
-		setAgentTileset(ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml")),
-			static_cast<TextureId>(1));
+		setAgentTileset(test_install::v1Fixture(context,
+			"resources/textures/objects.tileset.yaml"), static_cast<TextureId>(1));
 		using smoke::require;
 		ImGui::GetIO().DisplaySize = { 1600, 720 };
 		ImGui::GetIO().Fonts->AddFontDefault(); ImGui::GetIO().Fonts->Build(); ImGui::NewFrame();

@@ -113,7 +113,7 @@ ObjectTileset installAtlases(std::filesystem::path const& directory) {
   auto authoredFor = [&](std::string const& atlas) {
     auto const entry = registry["sets"][atlas];
     require(bool(entry), "The atlas-set registry names no tileset for " + atlas);
-    return ObjectTileset::load(
+    return AuthoredObjectTileset::load(
         (directory / entry["tileset"].as<std::string>()).string());
   };
   // The pairing this test drives: every tile the manifest declares is looked

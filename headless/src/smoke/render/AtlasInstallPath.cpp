@@ -27,6 +27,7 @@
 // install has run.
 
 #include "Checks.h"
+#include "AuthoredGridRegions.h"
 
 #include "AtlasInstall.h"
 #include "DrawTypes.h"
@@ -198,14 +199,38 @@ namespace
 		return names;
 	}
 
-	// The authored render semantics one atlas's tileset declares, in the same
-	// map shape the install pairs against.
-	TileArtworkMap authoredTilesetTiles(smoke::Context const& context,
+	// The authored render semantics one atlas's tileset declares, in the
+	// same map shape the install pairs against - cell and content, and no
+	// drawn rectangle (#1128).
+	AuthoredTileMap authoredTilesetTiles(smoke::Context const& context,
 		RegistryEntry const& registry)
 	{
 		auto const path = context.fixture("resources/" + registry.tileset);
-		if (registry.kind == "sector") return SectorTileset::load(path).tiles;
-		return ObjectTileset::load(path).sprites;
+		if (registry.kind == "sector") return AuthoredSectorTileset::load(path).tiles;
+		return AuthoredObjectTileset::load(path).sprites;
+	}
+
+	// The sheet's authored tile size, which is what turns a cell and a
+	// cell-relative content rect into pixels. A set that authors no grid - a
+	// version 1 file - has none, and answers nothing.
+	std::optional<std::pair<int, int>> authoredTileSize(
+		smoke::Context const& context, RegistryEntry const& registry)
+	{
+		auto const size = YAML::LoadFile(
+			context.fixture("resources/" + registry.tileset).string())["tile_size"];
+		if (!size.IsSequence() || size.size() != 2) return std::nullopt;
+		return std::make_pair(size[0].as<int>(), size[1].as<int>());
+	}
+
+	// The rectangle the authored grid *would* have implied for a tile: the
+	// cell it stands on, with its content rect measured inside it in tiles
+	// and scaled to pixels. #1128 took this arithmetic out of the loader,
+	// because the install discarded the answer. It survives here for one
+	// purpose: to show that the pixels the install chose are not these.
+	AtlasPixelRegion impliedByGrid(std::pair<int, int> const& tileSize,
+		AuthoredTile const& tile)
+	{
+		return authored_grid::region(tile, tileSize.first, tileSize.second);
 	}
 
 	// ------------------------------------------------------------------
@@ -626,8 +651,16 @@ namespace
 
 	// ------------------------------------------------------------------
 	// AC (#1025): the installed region is the `ImageSet`'s, not the
-	// authored tileset's own. Three shipped atlases make the two disagree,
-	// so they are the only ones that can tell the two authorities apart.
+	// rectangle the authored tileset's grid implies. Three shipped atlases
+	// make the two disagree, so they are the only ones that can tell the two
+	// authorities apart.
+	//
+	// Since #1128 the loader resolves nothing, so the grid's rectangle
+	// exists only where this check computes it - which is the point of the
+	// check now: it says the discarded answer and the chosen answer are
+	// genuinely different pictures, so an install that went back to
+	// resolving cells would be caught here rather than shipping a themed
+	// sheet drawn at the wrong pixels.
 	// ------------------------------------------------------------------
 	void theInstalledRegionIsTheImageSetsNotTheTilesets(
 		smoke::Context const& context)
@@ -647,6 +680,8 @@ namespace
 		{
 			auto const entry = registry.at(name);
 			auto const authored = authoredTilesetTiles(context, entry);
+			auto const tileSize = authoredTileSize(context, entry);
+			if (!tileSize) continue;  // A set with no grid implies no rectangle.
 			auto const set = staged.load(name);
 			auto const installed = installer.installAtlasArtwork(name, set,
 				registryFormat(entry.kind));
@@ -654,10 +689,10 @@ namespace
 			{
 				auto const author = authored.find(tile);
 				if (author == authored.end()) continue;
-				if (author->second.region.x == artwork.region.x
-					&& author->second.region.y == artwork.region.y
-					&& author->second.region.width == artwork.region.width
-					&& author->second.region.height == artwork.region.height)
+				auto const implied = impliedByGrid(*tileSize, author->second);
+				if (implied.x == artwork.region.x && implied.y == artwork.region.y
+					&& implied.width == artwork.region.width
+					&& implied.height == artwork.region.height)
 					continue;
 				// The two authorities disagree. The `ImageSet` has to have won.
 				auto const declared = entries.at(name).regions.at(tile);
@@ -666,8 +701,8 @@ namespace
 					&& artwork.region.width == declared.width
 					&& artwork.region.height == declared.height, "The " + name
 					+ " tile '" + tile + "' disagrees between its `ImageSet` ("
-					+ regionsText(declared) + ") and its authored tileset ("
-					+ regionsText(author->second.region) + "), and the installed "
+					+ regionsText(declared) + ") and the rectangle its authored "
+					"grid implies (" + regionsText(implied) + "), and the installed "
 					"region is neither, so the install is not honouring the "
 					"`ImageSet` as the pixel authority");
 				++disagreements;
@@ -918,12 +953,12 @@ namespace
 		// about every name this loop could reach - so a frame that arrived in
 		// the surfaces map would answer it wrongly, and the borrow rule and
 		// the swatch strip would start treating a frame as a wall (#1054).
-		auto const authoredSector = SectorTileset::load(
+		auto const authoredSector = AuthoredSectorTileset::load(
 			context.fixture("resources/textures/sectors-new.tileset.yaml"));
 		std::size_t framesInstalled{};
 		for (auto const& [tile, region] : entries.at("SectorAtlas").regions)
 		{
-			if (authoredSector.overlays.count(tile) == 0)
+			if (authoredSector.overlayNames.count(tile) == 0)
 			{
 				require(hasSectorTileSurface(drawingSectorSheet(), tile), "The installed Sector atlas "
 					"has no '" + tile + "' surface, though SectorAtlas declares "
@@ -938,10 +973,10 @@ namespace
 				+ tile + "; a frame is not a surface a Sector is authored with");
 			++framesInstalled;
 		}
-		require(framesInstalled == authoredSector.overlays.size(),
+		require(framesInstalled == authoredSector.overlayNames.size(),
 			std::to_string(framesInstalled) + " doorframes were installed from a "
 			"manifest that declares none of them, while the authored set holds "
-			+ std::to_string(authoredSector.overlays.size()));
+			+ std::to_string(authoredSector.overlayNames.size()));
 
 		// The Objects slot, read back through the renderer's own surface: the
 		// installed artwork per tile is the manifest's region under the

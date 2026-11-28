@@ -16,7 +16,7 @@ TextureId agentTextureId{};
 ObjectTileset furniture;
 TextureId furnitureTextureId{};
 }
-ObjectTileset ObjectTileset::load(std::filesystem::path const& path)
+AuthoredObjectTileset AuthoredObjectTileset::load(std::filesystem::path const& path)
 {
     auto root = YAML::LoadFile(path.string());
     int const version = root["version"].as<int>();
@@ -26,7 +26,7 @@ ObjectTileset ObjectTileset::load(std::filesystem::path const& path)
     // (#1014).
     if (version != 1 && version != 2)
         throw std::runtime_error("Unsupported object tileset version");
-    ObjectTileset result;
+    AuthoredObjectTileset result;
     result.declaresRenderSemantics = version >= 2;
     result.image = path.parent_path() / root["image"].as<std::string>();
     // The grid resolution is shared with the sector atlas, which authors the
@@ -338,7 +338,7 @@ std::vector<ObjectTileExpectation> const& requiredObjectTiles()
 }
 
 std::string checkObjectAtlasContract(std::string const& atlasName,
-    std::map<std::string, ObjectSprite> const& sprites)
+    TileArtworkMap const& sprites)
 {
     std::vector<std::string> problems;
     for (auto const& expected : requiredObjectTiles())

@@ -31,6 +31,7 @@
 // so a World point (x, y) lands at screen (x * cell width, canvas height -
 // y * level height) at zoom 1 with the viewport at the origin.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -185,10 +186,22 @@ namespace
 
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
+		// The set the install produced. This is the half that has pixels:
+		// a check that reads a drawn region back off a quad matches against
+		// this, while a check that reads what the author declared matches
+		// against `authored` (#1128).
+		ObjectTileset installed;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -199,7 +212,7 @@ namespace
 			"The application manifest registers no ObjectAtlas ImageSet");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(context.fixture(kTileset));
+		atlas.authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
 		atlas.height = atlas.authored.height;
@@ -208,14 +221,14 @@ namespace
 
 	NewObjectsAtlas installNewObjectsAtlas(smoke::Context const& context)
 	{
-		auto const atlas = loadNewObjectsAtlas(context);
-		auto const tiles = installAtlasTiles(atlas.authored.sprites, atlas.regions,
-			atlas.width, atlas.height, "ObjectAtlas");
+		auto atlas = loadNewObjectsAtlas(context);
 		ObjectTileset installed;
 		installed.width = atlas.width;
 		installed.height = atlas.height;
-		installed.sprites = tiles;
-		setObjectTileset(std::move(installed), static_cast<TextureId>(1));
+		installed.sprites = installAtlasTiles(atlas.authored.sprites,
+			atlas.regions, atlas.width, atlas.height, "ObjectAtlas");
+		setObjectTileset(installed, static_cast<TextureId>(1));
+		atlas.installed = std::move(installed);
 		return atlas;
 	}
 
@@ -468,11 +481,11 @@ namespace
 				std::string("'") + tile.name + "' draws at "
 				+ point(art.drawnSize.x, art.drawnSize.y) + ", expected "
 				+ point(tile.drawnWidth, tile.drawnHeight));
-			require(art.region.width == tile.contentWidth
-					&& art.region.height == tile.contentHeight,
+			require(art.content.width == tile.contentWidth
+					&& art.content.height == tile.contentHeight,
 				std::string("'") + tile.name + "' content is "
-				+ std::to_string(art.region.width) + "x"
-				+ std::to_string(art.region.height) + ", expected "
+				+ std::to_string(art.content.width) + "x"
+				+ std::to_string(art.content.height) + ", expected "
 				+ std::to_string(tile.contentWidth) + "x"
 				+ std::to_string(tile.contentHeight));
 			require(near(art.offset.x, 0.0f) && near(art.offset.y, 0.0f),
@@ -483,10 +496,10 @@ namespace
 			require(region != atlas.regions.end(),
 				std::string("Authored tile '") + tile.name
 				+ "' has no generated ImageSet entry");
-			require(region->second.x == art.region.x
-					&& region->second.y == art.region.y
-					&& region->second.width == art.region.width
-					&& region->second.height == art.region.height,
+			require(region->second.x == gridRegion(art).x
+					&& region->second.y == gridRegion(art).y
+					&& region->second.width == art.content.width
+					&& region->second.height == art.content.height,
 				std::string("Generated ImageSet entry for '") + tile.name
 				+ "' drifted from the authored tileset");
 		}
@@ -496,7 +509,7 @@ namespace
 		// the end-versus-middle difference invisible on screen.
 		auto const regionOf = [&](std::string const& name)
 		{
-			return atlas.authored.sprites.at(name).region;
+			return gridRegion(atlas.authored.sprites.at(name));
 		};
 		auto const left = regionOf("shuttle-L0");
 		auto const middle = regionOf("shuttle-M0");
@@ -543,7 +556,7 @@ namespace
 				false, &drawing);
 
 			std::vector<DrawnQuad> cells;
-			for (auto const& q : objectQuads(drawing, atlas.authored))
+			for (auto const& q : objectQuads(drawing, atlas.installed))
 				if (q.tile == "shuttle-L0" || q.tile == "shuttle-M0"
 					|| q.tile == "shuttle-R0")
 					cells.push_back(q);
@@ -605,7 +618,7 @@ namespace
 					+ describe(cells[i].rect));
 
 			// One carriage has no join to couple, so it draws no connector.
-			require(byTile(objectQuads(drawing, atlas.authored),
+			require(byTile(objectQuads(drawing, atlas.installed),
 					"shuttle-connector").empty(),
 				"A single-carriage Shuttle drew a connector with nothing to "
 				"connect");
@@ -627,7 +640,7 @@ namespace
 			renderShuttle(makeCarriage(carWidth, numCars), 0,
 				LayerRenderStyle::Solid, false, &drawing);
 
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			auto connectors = byTile(quads, "shuttle-connector");
 			std::sort(connectors.begin(), connectors.end(),
 				[](auto const& a, auto const& b)
@@ -702,7 +715,7 @@ namespace
 			renderPlatformLift(scene.object, 0, LayerRenderStyle::Solid, false,
 				&drawing);
 
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			require(quads.size() == 1,
 				"The Platform lift drew " + std::to_string(quads.size())
 				+ " sprites at position " + std::to_string(position)
@@ -751,7 +764,7 @@ namespace
 			WorldDrawList drawing{ fullCanvas() };
 			renderLift(scene.lift, 0, LayerRenderStyle::Solid, false, &drawing);
 
-			auto const quads = objectQuads(drawing, atlas.authored);
+			auto const quads = objectQuads(drawing, atlas.installed);
 			require(quads.size() == 1,
 				"The Lift drew " + std::to_string(quads.size())
 				+ " sprites at position " + std::to_string(position)

@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-TileArtworkMap installAtlasTiles(TileArtworkMap const& authored,
+TileArtworkMap installAtlasTiles(AuthoredTileMap const& authored,
     AtlasPixelRegions const& regions, int imageWidth, int imageHeight,
     std::string const& atlasName)
 {

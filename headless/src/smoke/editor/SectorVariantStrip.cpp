@@ -33,6 +33,7 @@
 //     buttons, and starts under the tool it belongs to.
 
 #include "Checks.h"
+#include "../render/AtlasInstallForTest.h"
 #include "State.h"
 
 #include "PaletteLayout.h"
@@ -95,13 +96,16 @@ namespace
 	// so the strip is read against the counts a real file declares.
 	SectorTileset installAuthoredAtlas(smoke::Context const& context)
 	{
-		auto const atlas = SectorTileset::load(context.fixture(kTileset));
+		auto const atlas = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(atlas.family == SectorTilesetFamily::New,
 			"The authored new set did not install as the New family");
-		setSectorTileset(atlas, static_cast<TextureId>(1));
+		// The drawn pixels come from the `ImageSet` the committed manifest
+		// declares, not from anything the loader resolved (#1128).
+		setSectorTileset(test_install::sectorFromManifest(context, atlas,
+			"SectorAtlas"), static_cast<TextureId>(1));
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "corridor") == 3,
 			"The installed atlas does not report the family the file declared");
-		return atlas;
+		return test_install::sectorFromManifest(context, atlas, "SectorAtlas");
 	}
 
 	// Writes and installs a version 2 set in which one named surface
@@ -154,11 +158,15 @@ namespace
 		out << yaml.str();
 		out.close();
 		require(bool(out), "Could not write the fixture tileset: " + path.string());
-		auto const loaded = SectorTileset::load(path);
-		require(loaded.variantCount(kind) == variants,
+		auto const loaded = AuthoredSectorTileset::load(path);
+		require(loaded.variantCounts.at(kind) == variants,
 			"The fixture set does not declare the count the check asked for");
-		setSectorTileset(loaded, static_cast<TextureId>(1));
-		return loaded;
+		// A fixture sheet has no committed `ImageSet`, so its drawn pixels
+		// come from a manifest cut from the grid it was written on - the
+		// install is still the render stack's own (#1128).
+		auto const installed = test_install::sectorFromGrid(loaded, 128, 320);
+		setSectorTileset(installed, static_cast<TextureId>(1));
+		return installed;
 	}
 
 	// Every check runs on the Editor's own state boundary, which restores UI

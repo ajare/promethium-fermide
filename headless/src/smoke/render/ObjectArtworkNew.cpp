@@ -29,6 +29,7 @@
 // so a World point (x, y) lands at screen (x * cell width, canvas height -
 // y * level height) at zoom 1 with the viewport at the origin.
 
+#include "AuthoredGridRegions.h"
 #include "Checks.h"
 
 #include "FontMetrics.h"
@@ -291,10 +292,17 @@ namespace
 	// manifest's ImageSet declares.
 	struct NewObjectsAtlas
 	{
-		ObjectTileset authored;
+		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
 		int width{}, height{};
 	};
+
+	// The pixels the authored grid implies for a tile (#1128): the sheet's
+	// own 128x320 cells, with each tile's content measured inside its cell.
+	AtlasPixelRegion gridRegion(AuthoredTile const& tile)
+	{
+		return authored_grid::newSheetRegion(tile);
+	}
 
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
@@ -311,7 +319,7 @@ namespace
 			"ObjectAtlas's paired Image resource is missing");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = ObjectTileset::load(context.fixture(kTileset));
+		atlas.authored = AuthoredObjectTileset::load(context.fixture(kTileset));
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
 		atlas.height = atlas.authored.height;
@@ -326,7 +334,7 @@ namespace
 	// Installs an atlas through the one install path the render stack uses:
 	// pixel regions from the ImageSet, render semantics from the authored
 	// tileset.
-	void installAtlas(ObjectTileset const& authored, AtlasPixelRegions const& regions,
+	void installAtlas(AuthoredObjectTileset const& authored, AtlasPixelRegions const& regions,
 		std::string const& atlasName)
 	{
 		auto const tiles = installAtlasTiles(authored.sprites, regions,
@@ -394,7 +402,7 @@ namespace
 	float const kUvSlackPixels = 1.5f;
 
 	bool triangleUsesRegion(WorldDrawList::Triangle const& triangle,
-		SectorTileRegion const& region, float atlasWidth, float atlasHeight)
+		AtlasPixelRegion const& region, float atlasWidth, float atlasHeight)
 	{
 		for (auto const& uv : triangle.texcoords)
 			if (uv.x * atlasWidth < float(region.x) - kUvSlackPixels
@@ -410,7 +418,7 @@ namespace
 	// range and fold together; two leaves wearing different halves of the
 	// same tile stay apart, which is how an OpenApart pair is told in two.
 	std::vector<TileQuad> tileGroups(WorldDrawList const& drawing,
-		SectorTileRegion const& region, int atlasWidth, int atlasHeight)
+		AtlasPixelRegion const& region, int atlasWidth, int atlasHeight)
 	{
 		auto const w = float(atlasWidth), h = float(atlasHeight);
 		std::vector<TileQuad> groups;
@@ -469,7 +477,7 @@ namespace
 
 	// The one piece of tile artwork a caller is asking about, optionally
 	// narrowed by a predicate on the texture range.
-	TileQuad tileQuad(WorldDrawList const& drawing, SectorTileRegion const& region,
+	TileQuad tileQuad(WorldDrawList const& drawing, AtlasPixelRegion const& region,
 		int atlasWidth, int atlasHeight,
 		std::function<bool(TileQuad const&)> keep = {})
 	{
@@ -497,22 +505,22 @@ namespace
 
 	// The texture edges of a whole tile, matching the half-pixel inset the
 	// sprite helper applies, and the span between them.
-	float tileLeftU(SectorTileRegion const& r, int atlasWidth)
+	float tileLeftU(AtlasPixelRegion const& r, int atlasWidth)
 	{
 		return (float(r.x) + 0.5f) / float(atlasWidth);
 	}
 
-	float tileRightU(SectorTileRegion const& r, int atlasWidth)
+	float tileRightU(AtlasPixelRegion const& r, int atlasWidth)
 	{
 		return (float(r.x + r.width) - 0.5f) / float(atlasWidth);
 	}
 
-	float tileTopV(SectorTileRegion const& r, int atlasHeight)
+	float tileTopV(AtlasPixelRegion const& r, int atlasHeight)
 	{
 		return (float(r.y) + 0.5f) / float(atlasHeight);
 	}
 
-	float tileBottomV(SectorTileRegion const& r, int atlasHeight)
+	float tileBottomV(AtlasPixelRegion const& r, int atlasHeight)
 	{
 		return (float(r.y + r.height) - 0.5f) / float(atlasHeight);
 	}
@@ -627,11 +635,11 @@ namespace
 				std::string("'") + tile.name + "' draws at "
 				+ point(art.drawnSize.x, art.drawnSize.y) + ", expected "
 				+ point(tile.drawnWidth, tile.drawnHeight));
-			require(art.region.width == tile.contentWidth
-					&& art.region.height == tile.contentHeight,
+			require(art.content.width == tile.contentWidth
+					&& art.content.height == tile.contentHeight,
 				std::string("'") + tile.name + "' content is "
-				+ std::to_string(art.region.width) + "x"
-				+ std::to_string(art.region.height) + ", expected "
+				+ std::to_string(art.content.width) + "x"
+				+ std::to_string(art.content.height) + ", expected "
 				+ std::to_string(tile.contentWidth) + "x"
 				+ std::to_string(tile.contentHeight));
 			// Every one of these draws from its own anchor with no render
@@ -646,10 +654,10 @@ namespace
 			require(region != atlas.regions.end(),
 				std::string("Authored tile '") + tile.name
 				+ "' has no generated ImageSet entry");
-			require(region->second.x == art.region.x
-					&& region->second.y == art.region.y
-					&& region->second.width == art.region.width
-					&& region->second.height == art.region.height,
+			require(region->second.x == gridRegion(art).x
+					&& region->second.y == gridRegion(art).y
+					&& region->second.width == art.content.width
+					&& region->second.height == art.content.height,
 				std::string("Generated ImageSet entry for '") + tile.name
 				+ "' drifted from the authored tileset");
 		}
@@ -661,8 +669,8 @@ namespace
 			for (auto const& second : atlas.authored.sprites)
 			{
 				if (first.first == second.first) continue;
-				auto const& a = first.second.region;
-				auto const& b = second.second.region;
+				auto const a = gridRegion(first.second);
+				auto const b = gridRegion(second.second);
 				auto const overlapX = std::min(a.x + a.width, b.x + b.width)
 					- std::max(a.x, b.x);
 				auto const overlapY = std::min(a.y + a.height, b.y + b.height)
@@ -675,8 +683,8 @@ namespace
 		// The two Button states are two different regions: the state is
 		// carried by the art, not by a tint, so identical regions would make
 		// the state invisible.
-		auto const& enabledTile = atlas.authored.sprites.at("button-enabled").region;
-		auto const& disabledTile = atlas.authored.sprites.at("button-disabled").region;
+		auto const enabledTile = gridRegion(atlas.authored.sprites.at("button-enabled"));
+		auto const disabledTile = gridRegion(atlas.authored.sprites.at("button-disabled"));
 		require(enabledTile.x != disabledTile.x || enabledTile.y != disabledTile.y
 				|| enabledTile.width != disabledTile.width
 				|| enabledTile.height != disabledTile.height,
@@ -719,9 +727,9 @@ namespace
 			auto const& art = found->second;
 
 			// Authored at 32 x 80 px.
-			require(art.region.width == 32 && art.region.height == 80,
-				"'" + name + "' is authored " + std::to_string(art.region.width)
-					+ "x" + std::to_string(art.region.height)
+			require(art.content.width == 32 && art.content.height == 80,
+				"'" + name + "' is authored " + std::to_string(art.content.width)
+					+ "x" + std::to_string(art.content.height)
 					+ ", and the glass tile is 32 x 80 px");
 
 			// Declares a drawn size of 0.25 x 0.25 World units.
@@ -735,8 +743,8 @@ namespace
 			// the sheet is drawn at, on both axes. That is what "one artwork
 			// pixel to one screen pixel" means as a number, and it is what
 			// stops the pattern landing distorted.
-			auto const pixelsPerWorldUnitX = art.region.width / art.drawnSize.x;
-			auto const pixelsPerWorldUnitY = art.region.height / art.drawnSize.y;
+			auto const pixelsPerWorldUnitX = art.content.width / art.drawnSize.x;
+			auto const pixelsPerWorldUnitY = art.content.height / art.drawnSize.y;
 			require(relNear(pixelsPerWorldUnitX, float(CORE_CELL_WIDTH_PIXELS))
 					&& relNear(pixelsPerWorldUnitY, float(CORE_LEVEL_HEIGHT_PIXELS)),
 				"'" + name + "' samples " + std::to_string(pixelsPerWorldUnitX)
@@ -767,9 +775,9 @@ namespace
 			require(region != atlas.regions.end(),
 				"'" + name + "' is authored but has no generated ImageSet entry, so "
 				"the runtime pixel contract does not carry it");
-			require(region->second.x == art.region.x && region->second.y == art.region.y
-					&& region->second.width == art.region.width
-					&& region->second.height == art.region.height,
+			require(region->second.x == gridRegion(art).x && region->second.y == gridRegion(art).y
+					&& region->second.width == art.content.width
+					&& region->second.height == art.content.height,
 				"The generated ImageSet entry for '" + name + "' drifted from the "
 				"authored tileset");
 		}
@@ -821,16 +829,16 @@ namespace
 				require(found != atlas.authored.sprites.end(),
 					"Variant '" + name + "' of leaf family '" + base
 					+ "' was not derived into the sheet");
-				require(found->second.region.width == 128
-						&& found->second.region.height == 320,
+				require(found->second.content.width == 128
+						&& found->second.content.height == 320,
 					"'" + name + "' is not a full-cell tile: "
-					+ std::to_string(found->second.region.width) + "x"
-					+ std::to_string(found->second.region.height));
+					+ std::to_string(found->second.content.width) + "x"
+					+ std::to_string(found->second.content.height));
 				// A variant that shares its base's pixels is the same picture
 				// twice, which is not a variant of anything.
-				auto const& baseRegion = atlas.authored.sprites.at(base).region;
-				require(found->second.region.x != baseRegion.x
-						|| found->second.region.y != baseRegion.y,
+				auto const baseRegion = gridRegion(atlas.authored.sprites.at(base));
+				require(gridRegion(found->second).x != baseRegion.x
+						|| gridRegion(found->second).y != baseRegion.y,
 					"'" + name + "' wears its base's pixels, so the family has "
 					"one picture and three names");
 				require(atlas.regions.count(name) > 0,
@@ -851,7 +859,7 @@ namespace
 		using smoke::require;
 		auto const atlas = installNewObjectsAtlas(context);
 		prepareCanvas();
-		auto const& region = atlas.authored.sprites.at("door-L0").region;
+		auto const region = gridRegion(atlas.authored.sprites.at("door-L0"));
 		auto const leftU = tileLeftU(region, atlas.width);
 		auto const rightU = tileRightU(region, atlas.width);
 		auto const topV = tileTopV(region, atlas.height);
@@ -1043,7 +1051,7 @@ namespace
 		using smoke::require;
 		auto const atlas = installNewObjectsAtlas(context);
 		prepareCanvas();
-		auto const& region = atlas.authored.sprites.at("door-L0").region;
+		auto const region = gridRegion(atlas.authored.sprites.at("door-L0"));
 		// The fallback fill the renderer uses when no tile is installed. If
 		// a fully open leaf emitted this, the doorway would look shut.
 		auto const fallbackColour = packColour(64, 192, 255);
@@ -1088,10 +1096,10 @@ namespace
 		require(bool(booth), "The Booth Window fixture has no Booth Window");
 		world->finishBuild();
 
-		auto const& frameRegion
-			= atlas.authored.sprites.at("booth-window-open").region;
-		auto const& shutterRegion
-			= atlas.authored.sprites.at("booth-window-shutter").region;
+		auto const frameRegion
+			= gridRegion(atlas.authored.sprites.at("booth-window-open"));
+		auto const shutterRegion
+			= gridRegion(atlas.authored.sprites.at("booth-window-shutter"));
 
 		auto const frame = shapeToScreen(booth);
 		ScreenRect const inner{
@@ -1222,10 +1230,10 @@ namespace
 					front->getObject(i)->_getObject()); found) button = found;
 		require(bool(button), "The Button fixture has no Button");
 
-		auto const& enabledRegion
-			= atlas.authored.sprites.at("button-enabled").region;
-		auto const& disabledRegion
-			= atlas.authored.sprites.at("button-disabled").region;
+		auto const enabledRegion
+			= gridRegion(atlas.authored.sprites.at("button-enabled"));
+		auto const disabledRegion
+			= gridRegion(atlas.authored.sprites.at("button-disabled"));
 		// The control's own shape is what its artwork is drawn into, and at
 		// this cell size that is a 12.8 x 12.8 px square.
 		auto const shape = shapeToScreen(button);
@@ -1297,7 +1305,7 @@ namespace
 			created.sector->getObject(created.index))->getMarker();
 		require(bool(marker), "The Marker fixture has no Marker");
 
-		auto const& region = atlas.authored.sprites.at("marker").region;
+		auto const region = gridRegion(atlas.authored.sprites.at("marker"));
 
 		auto const draw = [&](bool selected)
 		{

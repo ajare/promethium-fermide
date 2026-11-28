@@ -8,6 +8,7 @@
 // where CORE_CELL_WIDTH_PIXELS / CORE_LEVEL_HEIGHT_PIXELS are named to prove
 // the fixture really is unlike the World cell.
 
+#include "AtlasInstallForTest.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -71,7 +72,7 @@ namespace
 		};
 	}
 
-	ObjectTileset loadFixture(smoke::Context const& context, std::string const& tag,
+	AuthoredObjectTileset loadFixture(smoke::Context const& context, std::string const& tag,
 		int imageWidth, int imageHeight, int tileWidth, int tileHeight,
 		std::vector<AuthoredSprite> const& sprites)
 	{
@@ -91,7 +92,7 @@ namespace
 		out << yaml.str();
 		require(bool(out), "Could not write authored-grid fixture: " + path.string());
 		out.close();
-		return ObjectTileset::load(path);
+		return AuthoredObjectTileset::load(path);
 	}
 
 	// Writes a fixture the loader is expected to refuse and hands back its reason.
@@ -153,7 +154,7 @@ namespace
 
 	// The same invented 192 x 120 image on the same 32 x 40 authored grid,
 	// written as a version 2 tileset.
-	ObjectTileset loadV2Fixture(smoke::Context const& context, std::string const& tag,
+	AuthoredObjectTileset loadV2Fixture(smoke::Context const& context, std::string const& tag,
 		std::vector<V2Sprite> const& sprites, int imageWidth = kImageWidth,
 		int imageHeight = kImageHeight, int tileWidth = kTileWidth,
 		int tileHeight = kTileHeight)
@@ -170,7 +171,7 @@ namespace
 		out << yaml.str();
 		require(bool(out), "Could not write version 2 fixture: " + path.string());
 		out.close();
-		return ObjectTileset::load(path);
+		return AuthoredObjectTileset::load(path);
 	}
 
 	std::string v2Refusal(smoke::Context const& context, std::string const& tag,
@@ -225,7 +226,7 @@ namespace
 		require(bool(out), "Could not write the fixture tileset: " + path.string());
 		try
 		{
-			ObjectTileset::load(path);
+			AuthoredObjectTileset::load(path);
 		}
 		catch (std::exception const& error)
 		{
@@ -294,32 +295,59 @@ namespace
 		require(tiles.width == kImageWidth && tiles.height == kImageHeight,
 			"Atlas image size must be the authored image size");
 
-		// Cell plus content offset, in the authored grid's own units: never
-		// rescaled by anything the World cell happens to be.
-		auto const& agent = tiles.sprites.at("agent").region;
-		require(agent.x == 2 * kTileWidth + 8 && agent.y == 1 * kTileHeight + 6
-			&& agent.width == 16 && agent.height == 28,
-			"Sprite region did not resolve in the authored grid's units");
-		auto const& lift = tiles.sprites.at("platform-lift").region;
-		require(lift.x == 4 * kTileWidth + 1 && lift.y == 1 * kTileHeight + 2
-			&& lift.width == 30 && lift.height == 36,
-			"A second authored cell did not resolve in the authored grid's units");
+		// What the loader hands back is the placement as it was authored: the
+		// cell the sprite stands on, and its content measured inside that cell
+		// in image pixels. Nothing is folded into an absolute rectangle on the
+		// way out, and nothing is rescaled by whatever the World cell happens
+		// to be (#1128).
+		auto const& agentTile = tiles.sprites.at("agent");
+		require(agentTile.cell.column == 2 && agentTile.cell.row == 1
+				&& agentTile.content.x == 8 && agentTile.content.y == 6
+				&& agentTile.content.width == 16
+				&& agentTile.content.height == 28,
+			"The authored cell and content were not read straight through");
+		auto const& liftTile = tiles.sprites.at("platform-lift");
+		require(liftTile.cell.column == 4 && liftTile.cell.row == 1
+				&& liftTile.content.x == 1 && liftTile.content.y == 2
+				&& liftTile.content.width == 30
+				&& liftTile.content.height == 36,
+			"A second authored cell was not read straight through");
 		// Content that starts in its cell and runs into the neighbour is kept as
 		// authored, not clipped to the cell.
-		auto const& lying = tiles.sprites.at("human-lying").region;
-		require(lying.x == 4 * kTileWidth && lying.width == 40 && lying.height == 26,
+		auto const& lying = tiles.sprites.at("human-lying");
+		require(lying.cell.column == 4 && lying.cell.row == 2
+				&& lying.content.x == 0 && lying.content.width == 40
+				&& lying.content.height == 26,
 			"Content spanning its authored cell was not preserved");
 		for (auto const& [name, sprite] : tiles.sprites)
 		{
-			auto const& r = sprite.region;
-			require(r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0
-				&& r.x + r.width <= tiles.width && r.y + r.height <= tiles.height,
-				"Resolved region escaped the atlas image: " + name);
+			auto const& c = sprite.content;
+			require(c.width > 0 && c.height > 0
+				&& sprite.cell.column * kTileWidth + c.width <= kImageWidth
+				&& sprite.cell.row * kTileHeight + c.height <= kImageHeight,
+				"Authored content escaped the atlas image: " + name);
 		}
 
-		// The resolved region is what reaches the sampler, divided by the image's
-		// own size: the authored grid never appears in the recorded command.
-		setObjectTileset(tiles, static_cast<TextureId>(1));
+		// The pixels that reach the sampler are the `ImageSet`'s, divided by
+		// the image's own size; the authored grid appears nowhere in the
+		// recorded command. This fixture has no committed manifest, so the
+		// regions below stand in for one, cut from the same grid
+		// `scripts/atlas_new.py` cuts the real sheet from - and the install
+		// is the one path the render stack uses (#1128).
+		AtlasPixelRegions regions;
+		for (auto const& [name, sprite] : tiles.sprites)
+			regions.emplace(name, authored_grid::region(sprite, kTileWidth,
+				kTileHeight));
+		ObjectTileset installed;
+		installed.width = tiles.width;
+		installed.height = tiles.height;
+		installed.sprites = installAtlasTiles(tiles.sprites, regions,
+			tiles.width, tiles.height, "ObjectAtlas");
+		auto const& agent = installed.sprites.at("agent").region;
+		require(agent.x == 2 * kTileWidth + 8 && agent.y == 1 * kTileHeight + 6
+				&& agent.width == 16 && agent.height == 28,
+			"The installed region is not the region the manifest declared");
+		setObjectTileset(installed, static_cast<TextureId>(1));
 		WorldDrawList list(WorldDrawList::ClipRectangle{{-1000, -1000}, {1000, 1000}});
 		auto const before = list.commands().size();
 		require(drawObjectSprite("agent", &list, {0, 0}, {100, 200}),
@@ -394,10 +422,13 @@ namespace
 			"The render offset was not read from the file");
 		require(near(sprite.drawnSize.x, 1.0f) && near(sprite.drawnSize.y, 0.2f),
 			"The drawn size was not read from the file");
-		// The pixel region still resolves in the authored grid's own units.
-		require(sprite.region.x == 0 && sprite.region.y == 0
-			&& sprite.region.width == 32 && sprite.region.height == 8,
-			"The content rectangle stopped resolving in the authored grid");
+		// The placement comes back as authored: the cell it stands on and the
+		// pixels measured inside that cell, with no absolute rectangle resolved
+		// on the way out (#1128).
+		require(sprite.cell.column == 0 && sprite.cell.row == 0
+			&& sprite.content.x == 0 && sprite.content.y == 0
+			&& sprite.content.width == 32 && sprite.content.height == 8,
+			"The authored cell and content stopped coming through");
 	}
 
 	// A tile with no render offset is refused. A default of zero would be a
@@ -521,11 +552,11 @@ namespace
 			auto const variant = "slab-V" + std::to_string(step);
 			require(tiles.sprites.count(variant), variant + " was not loaded");
 			auto const& loaded = tiles.sprites.at(variant);
-			require(loaded.region.x == placed[step - 1][0] * kTileWidth
-					&& loaded.region.y == placed[step - 1][1] * kTileHeight,
-				variant + " does not resolve at the cell it authored");
-			require(loaded.region.width == parent.region.width
-					&& loaded.region.height == parent.region.height,
+			require(loaded.cell.column == placed[step - 1][0]
+					&& loaded.cell.row == placed[step - 1][1],
+				variant + " was not read at the cell it authored");
+			require(loaded.content.width == parent.content.width
+					&& loaded.content.height == parent.content.height,
 				variant + " cuts different content than its base cuts");
 			require(loaded.offset.x == parent.offset.x
 					&& loaded.offset.y == parent.offset.y

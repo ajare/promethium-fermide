@@ -12,10 +12,18 @@
 // A tile is placed in a cell of the uniform grid the artist laid the sheet
 // out on, and its content rectangle is given inside that cell in image
 // pixels. The grid is the artist's layout, not the World cell: the renderer
-// stretches a resolved region into whatever destination it is drawn into,
-// so the grid is never compared with the cell. All that is required is that
+// stretches a resolved region into whatever destination it is drawn into, so
+// the grid is never compared with the cell. All that is required is that
 // whole authored cells cover the image with no remainder, because a cell
 // coordinate that leaves a remainder resolves to nothing (#1006).
+//
+// What comes back is authored placement and render semantics, never a drawn
+// rectangle. The resolution from cell plus content to image pixels happens
+// once, at build time, in `scripts/atlas_new.py`, and lands in the atlas's
+// `ImageSet` manifest; the install pairs that manifest with the semantics
+// read here (#1128). Resolving it a second time here would be a second
+// implementation of one rule, in a second language, that only ever got
+// thrown away.
 //
 // `declaresRenderSemantics` is the version 2 clause: the file authors an
 // explicit render offset and drawn size per tile. A version 1 grid authors
@@ -34,6 +42,11 @@
 // pipeline, and a position a program computes is a position that cannot be
 // moved without moving the program with it. The loader's job at this seam is
 // to *validate* what was authored, not to derive where anything sits.
+//
+// Nor does it resolve a placement into a drawn rectangle. The cell plus the
+// content inside it is the authored form; the pixels a tile draws from are
+// the atlas's `ImageSet` manifest's to declare, and it declares them once,
+// at build time (#1128).
 //
 // What a variant does inherit is geometry, by name. A sprite named `X-Vn`
 // takes its content rectangle, render offset and drawn size from the sprite
@@ -62,24 +75,17 @@ enum class AuthoredVariantFamilies
     Declared
 };
 
-// The cell one sprite authors, in columns and rows of the authored grid.
-// Carried alongside the resolved region because a caller that has to ask
-// whether two maps of one sheet claim the same cell cannot recover the cell
-// from a region without dividing by the tile size and hoping the content
-// rectangle starts at the cell's edge - which an over-wide Pose is free not
-// to do.
-struct AuthoredCell
-{
-    int column{}, row{};
-};
-
+// The cell one sprite authors lives with the tile itself, as `AuthoredCell`
+// from `TileArtwork.h`; this grid keeps an index of those cells by name.
 struct AuthoredTileGrid
 {
     int width{}, height{};
     int tileWidth{}, tileHeight{};
-    // Every tile the sheet holds, base and variant alike, each at the cell
-    // its own sprite authored.
-    TileArtworkMap tiles;
+    // Every tile the sheet holds, base and variant alike, each with the cell
+    // its own sprite authored and its picture still measured inside that
+    // cell. No drawn rectangle: the atlas's `ImageSet` declares those, and
+    // `installAtlasTiles()` is where one gets chosen (#1128).
+    AuthoredTileMap tiles;
     // How many variants each base sprite's family has, keyed by that
     // sprite's own name and answered from the authored `-Vn` names rather
     // than from any count. A caller sizes a swatch strip from this instead
@@ -89,10 +95,10 @@ struct AuthoredTileGrid
     // "never had the option". A `-Vn` tile is not a base and holds no count
     // of its own.
     std::map<std::string, int> variantCounts;
-    // The cell each sprite authored, keyed by name - the authored placement
-    // kept as it was written rather than only as a resolved region, so a
-    // caller holding two grids off one sheet can check them against each
-    // other (#1127).
+    // The cell each sprite authored, keyed by name - the same placement the
+    // tiles carry, indexed for a caller holding two grids off one sheet that
+    // has to check them against each other without going through the tile
+    // it does not want (#1127).
     std::map<std::string, AuthoredCell> cells;
 };
 

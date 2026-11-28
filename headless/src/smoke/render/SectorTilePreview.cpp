@@ -25,6 +25,7 @@
 // stable CPU seam ADR 0010 names, so nothing here needs a window or a GPU.
 
 #include "Checks.h"
+#include "AtlasInstallForTest.h"
 
 #include "DrawTypes.h"
 #include "SectorDrawSheet.h"
@@ -37,6 +38,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <variant>
 #include <vector>
@@ -49,22 +51,40 @@ namespace
 
 	std::string const kTileset = "resources/textures/sectors-new.tileset.yaml";
 
-	// Installs the authored new-family set the way the swatch strip sees
-	// it: the loader's own pixel regions and the loader's own variant
-	// counts. Real regions rather than invented ones, so a swatch that
-	// sampled the wrong row of the sheet is caught against the numbers an
-	// artist would see in the file.
+	// Installs the new-family set the way the swatch strip sees it: the
+	// pixels come from the `ImageSet` the manifest declares, and the render
+	// semantics and variant counts from the authored tileset. The loader
+	// resolves no drawn rectangle on the way, so an installed set is the
+	// only thing in this file that has pixels to be wrong about (#1128).
 	SectorTileset installAuthoredAtlas(smoke::Context const& context)
 	{
-		auto const atlas = SectorTileset::load(context.fixture(kTileset));
+		auto const atlas = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(atlas.family == SectorTilesetFamily::New,
 			"The authored new set did not install as the New family");
-		require(atlas.variantCount("corridor") == 3,
+		require(atlas.variantCounts.at("corridor") == 3,
 			"The authored set declares no family of three for the Corridor");
-		setSectorTileset(atlas, static_cast<TextureId>(1));
+		SectorTileset installed;
+		installed.width = atlas.width;
+		installed.height = atlas.height;
+		installed.family = atlas.family;
+		installed.variantCounts = atlas.variantCounts;
+		auto const regions = test_install::manifestRegions(context, "SectorAtlas");
+		require(!regions.empty(),
+			"The manifest declares no SectorAtlas regions to install from");
+		installed.tiles = installAtlasTiles(atlas.tiles, regions, atlas.width,
+			atlas.height, "SectorAtlas");
+		for (auto const& [name, artwork] : installed.tiles)
+		{
+			if (atlas.overlayNames.count(name) > 0)
+				installed.overlays.emplace(name, artwork.region);
+			else installed.surfaces.emplace(name, artwork.region);
+		}
+		require(installed.surfaces.count("corridor") > 0,
+			"The installed set has no Corridor surface to swatch");
+		setSectorTileset(installed, static_cast<TextureId>(1));
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "corridor") == 3,
 			"The installed atlas does not report the family the file declared");
-		return atlas;
+		return installed;
 	}
 
 	WorldDrawList recording()

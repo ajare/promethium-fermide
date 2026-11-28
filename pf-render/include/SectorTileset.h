@@ -50,9 +50,14 @@ enum class SectorTilesetFamily
     New
 };
 
-// A version 1 sector tileset names explicit pixel regions: its draft artwork
-// is not a uniform grid. A version 2 set is authored on the uniform grid
-// the object atlases use and carries no boundary artwork at all (#1017).
+// An installed Sector sheet: the pixel regions the atlas's `ImageSet`
+// declares, each paired with the render semantics the authored tileset
+// declared under the same name. This is what the draw path draws, and it
+// exists only on the far side of an install (#1017, #1128).
+//
+// The version 1 format's irregular rectangles and the version 2 authored
+// grid both arrive here the same way - through the install - so a sheet is
+// never half authored and half installed.
 struct SectorTileset
 {
     std::filesystem::path image;
@@ -75,30 +80,64 @@ struct SectorTileset
     // both would stop being usable for either.
     std::map<std::string, SectorTileRegion> overlays;
     // How many variants each base surface declared (#1038). The count is the
-    // author's own number, read off the base sprite rather than counted back
-    // from the tiles derived from it, so it says what was stated rather than
-    // what happened to be present. A derived `-Vn` name is not a base and
-    // holds no count of its own.
+    // author's own number, carried across the install because a paired
+    // region says nothing about the base that stated it. A derived `-Vn`
+    // name is not a base and holds no count of its own.
     std::map<std::string, int> variantCounts;
-    // Where each tile authored itself on the sheet, keyed by name (#1127).
-    // Nothing computes these: they are the placement the file states, read
-    // straight through, which is what makes moving a tile a data edit
-    // rather than a code change.
-    std::map<std::string, AuthoredCell> cells;
+    // Every installed tile with the artwork it was paired into, keyed by the
+    // name the application manifest declares for it - a boundary keeps its
+    // `boundary-` prefix here, because that is the name the install paired
+    // against the `ImageSet` (#1014).
+    TileArtworkMap tiles;
     // The variant count declared for one base surface, or 0 when that name
     // declares no family. This is the query a caller asks instead of
     // hardcoding how many variants a Sector type has.
     int variantCount(std::string const& kind) const;
-    // Every tile in the set with its authored render semantics, keyed by the
-    // name the application manifest declares for it - a boundary keeps its
-    // `boundary-` prefix here, because that is the name the install pairs
-    // against the `ImageSet` (#1014). A version 1 sector tileset declares
-    // regions only, so these are the format's own semantics: a surface
-    // repeats once per World unit. A
-    // version 2 set authors those semantics in the file, and leaves
-    // `boundaries` empty because it draws no edge artwork (#1017).
-    TileArtworkMap tiles;
-    static SectorTileset load(std::filesystem::path const& path);
+};
+
+// The authored Sector tileset, as the loader read it: the sheet's own
+// dimensions, every tile's authored placement and render semantics, and
+// which kind each tile is. No drawn rectangles (#1128).
+//
+// The drawn pixels are the atlas's `ImageSet` resource's to declare, and
+// `installAtlasTiles()` is the only place one is chosen. What the loader
+// owns is what the vendored `ImageSet` schema cannot carry - the render
+// offset, the drawn size, the family, the counts, and which names are
+// doorframes - plus the authored-grid refusals.
+//
+// A set that has only been loaded has no pixels and draws nothing. That is
+// deliberate: the way to get a drawable Sector sheet is to install one.
+struct AuthoredSectorTileset
+{
+    std::filesystem::path image;
+    int width{}, height{};
+    SectorTilesetFamily family{ SectorTilesetFamily::Old };
+    // Every tile the sheet authors, base and variant alike, with its cell
+    // and its content measured inside that cell.
+    //
+    // The version 1 sector format authors no grid: its rectangles are
+    // stated in sheet pixels from the image's own origin, and they describe
+    // a draft sheet the install does not draw from. The loader validates
+    // them and stops there, so a v1 tile arrives on the sheet's own cell at
+    // (0, 0) with no content - the one cell a format with no grid has -
+    // carrying only its name and its render semantics (#1128).
+    AuthoredTileMap tiles;
+    // How many variants each base surface declared (#1038), as the author
+    // stated it rather than as anything downstream could count back.
+    std::map<std::string, int> variantCounts;
+    // Where each tile authored itself on the sheet, keyed by name (#1127).
+    std::map<std::string, AuthoredCell> cells;
+    // The names of the tiles that draw as Sector surfaces, and the names of
+    // the tiles that draw as boundary strips (#1054). Names rather than
+    // regions: which kind a tile is is a fact the authored file holds and
+    // the `ImageSet` has no column for, and the pixels are not this file's
+    // to say anything about.
+    std::set<std::string> surfaceNames;
+    std::set<std::string> boundaryNames;
+    // The tiles authored under `overlays` rather than `sprites` (#1054):
+    // the doorframes, which are tiles of the atlas but not Sector surfaces.
+    std::set<std::string> overlayNames;
+    static AuthoredSectorTileset load(std::filesystem::path const& path);
 };
 // Installs `tileset` as the default Sector sheet, under the default atlas
 // name, and makes it the sheet the draw path draws (#1087). The nameless

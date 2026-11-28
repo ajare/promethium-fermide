@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -64,7 +65,7 @@ constexpr std::array<char const*, 12> kSectorSurfaces{ "room", "corridor",
 // that stays exactly where it was - but it is now the author's placement
 // rather than the loader's rule, which is what lets it be moved without
 // moving this file.
-SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
+AuthoredSectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     YAML::Node const& root)
 {
     if (root["boundaries"].IsDefined())
@@ -78,7 +79,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
         throw std::runtime_error("`variants` is declared on a base sprite, not on "
             "the file; each family descends from the sprite that stated it ('"
             + path.filename().string() + "')");
-    SectorTileset result;
+    AuthoredSectorTileset result;
     result.image = path.parent_path() / root["image"].as<std::string>();
     result.family = SectorTilesetFamily::New;
     // A Sector surface and a doorframe are the same shape of thing - one
@@ -87,7 +88,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     // being let through with a geometry the per-cell repeat rule cannot
     // express just because it arrived through the other map.
     auto const requireFullCell = [](std::string const& name,
-        std::string const& what, TileArtwork const& artwork)
+        std::string const& what, AuthoredTile const& artwork)
     {
         if (artwork.offset.x != 0.0f || artwork.offset.y != 0.0f)
             throw std::runtime_error(what + " '" + name
@@ -115,7 +116,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     for (auto const& [name, artwork] : grid.tiles) {
         requireFullCell(name, "Sector surface", artwork);
         result.tiles.emplace(name, artwork);
-        result.surfaces.emplace(name, artwork.region);
+        result.surfaceNames.insert(name);
     }
     // The overlays are read through the same grid rule as the surfaces,
     // because they are laid out on the same sheet the same way: a cell,
@@ -189,7 +190,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
             // would come down to lookup order, and a frame drawing as a wall
             // - or a wall drawing as a frame - is not a thing two maps
             // should be left to settle between themselves.
-            if (result.surfaces.count(name) > 0)
+            if (result.surfaceNames.count(name) > 0)
                 throw std::runtime_error("Sector overlay '" + name
                     + "' is also authored as a Sector surface; a tile is one "
                     "kind or the other");
@@ -201,7 +202,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
                     + "' takes the `boundary-` prefix, which the install "
                     "routes to boundary artwork");
             result.tiles.emplace(name, artwork);
-            result.overlays.emplace(name, artwork.region);
+            result.overlayNames.insert(name);
         }
     }
     result.variantCounts = grid.variantCounts;
@@ -215,7 +216,7 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     // not an error: the editor's swatch strip reads a zero as "draw the
     // base alone" rather than as a missing tile.
     for (auto const* name : kSectorSurfaces)
-        if (!result.surfaces.count(name))
+        if (!result.surfaceNames.count(name))
             throw std::runtime_error("Missing sector surface: " + std::string(name));
     return result;
 }
@@ -309,7 +310,7 @@ void drawSurfaceCell(WorldDrawList* list,
 }
 }
 
-SectorTileset SectorTileset::load(std::filesystem::path const& path)
+AuthoredSectorTileset AuthoredSectorTileset::load(std::filesystem::path const& path)
 {
     auto root = YAML::LoadFile(path.string());
     int const version = root["version"].as<int>();
@@ -328,7 +329,7 @@ SectorTileset SectorTileset::load(std::filesystem::path const& path)
         throw std::runtime_error("A version 1 sector tileset has no variant families; "
             "`variants` is a version 2 base-sprite key ('" + path.filename().string()
             + "')");
-    SectorTileset result;
+    AuthoredSectorTileset result;
     result.image = path.parent_path() / root["image"].as<std::string>();
     // The draft family. Stated rather than left to the default so the two
     // loaders each say which family they produce (#1027).
@@ -348,20 +349,34 @@ SectorTileset SectorTileset::load(std::filesystem::path const& path)
                 r.width > result.width || r.height > result.height ||
                 r.x > result.width - r.width || r.y > result.height - r.height)
                 throw std::runtime_error("Sector atlas region is out of bounds");
-            destination.emplace(entry.first.as<std::string>(), r);
+            // The rectangle is validated and then left where it was written.
+            // The version 1 format's own regions are not the pixels the
+            // sheet draws from - the `ImageSet` declares those - so what
+            // travels out of here is the name and the kind, and the
+            // rectangle's only job was the refusal above (#1128).
+            destination.insert(entry.first.as<std::string>());
         }
     };
-    read("surfaces", result.surfaces);
-    read("boundaries", result.boundaries);
-    for (auto const& [name, region] : result.surfaces)
-        result.tiles.emplace(name, TileArtwork{ region, { 0.0f, 0.0f }, { 1.0f, 1.0f } });
-    for (auto const& [name, region] : result.boundaries)
-        result.tiles.emplace("boundary-" + name,
-            TileArtwork{ region, { 0.0f, 0.0f }, { 1.0f, 1.0f } });
+    read("surfaces", result.surfaceNames);
+    read("boundaries", result.boundaryNames);
+    // The version 1 format authors no grid, so every one of its tiles
+    // stands on the sheet's own cell at (0, 0) and carries no content of
+    // its own: the rectangles the file states were validated above and left
+    // there, because they describe a draft sheet the install does not draw
+    // from - the `ImageSet` declares the pixels (#1128). What travels out
+    // of here is the tile's name, its kind, and the format's own render
+    // semantics: a surface repeats once per World unit at its anchor,
+    // because a v1 sheet states no others.
+    for (auto const& name : result.surfaceNames)
+        result.tiles.emplace(name, AuthoredTile{ {}, { 0, 0, 0, 0 },
+            { 0.0f, 0.0f }, { 1.0f, 1.0f } });
+    for (auto const& name : result.boundaryNames)
+        result.tiles.emplace("boundary-" + name, AuthoredTile{ {},
+            { 0, 0, 0, 0 }, { 0.0f, 0.0f }, { 1.0f, 1.0f } });
     for (auto name : {"corridor", "room", "ladder", "lift", "shuttle", "stairwell", "staircase"})
-        if (!result.surfaces.count(name)) throw std::runtime_error("Missing sector surface: " + std::string(name));
+        if (!result.surfaceNames.count(name)) throw std::runtime_error("Missing sector surface: " + std::string(name));
     for (auto name : {"floor", "ceiling", "left", "right"})
-        if (!result.boundaries.count(name)) throw std::runtime_error("Missing sector boundary: " + std::string(name));
+        if (!result.boundaryNames.count(name)) throw std::runtime_error("Missing sector boundary: " + std::string(name));
     return result;
 }
 

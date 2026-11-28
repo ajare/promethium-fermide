@@ -1,6 +1,7 @@
 #include "Checks.h"
 #include "Render.h"
 #include "WorldDrawList.h"
+#include "AtlasInstallForTest.h"
 #include "ObjectTileset.h"
 #include "UISettings.h"
 #include "core/World.h"
@@ -78,8 +79,8 @@ namespace
 
 	void beams(smoke::Context const& context)
 	{
-		setAgentTileset(ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml")),
-			static_cast<TextureId>(1));
+		setAgentTileset(test_install::v1Fixture(context,
+			"resources/textures/objects.tileset.yaml"), static_cast<TextureId>(1));
 		whitePulse();
 		using smoke::require;
 		ImGui::GetIO().DisplaySize = { 1600, 720 };

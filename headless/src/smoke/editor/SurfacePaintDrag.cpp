@@ -47,6 +47,7 @@
 //     not the swatch pick the palette is showing.
 
 #include "Checks.h"
+#include "../render/AtlasInstallForTest.h"
 #include "State.h"
 
 #include "DocumentEdit.h"
@@ -87,13 +88,16 @@ namespace
 	// is showing.
 	SectorTileset installAuthoredAtlas(smoke::Context const& context)
 	{
-		auto const atlas = SectorTileset::load(context.fixture(kTileset));
+		auto const atlas = AuthoredSectorTileset::load(context.fixture(kTileset));
 		require(atlas.family == SectorTilesetFamily::New,
 			"The authored new set did not install as the New family");
-		setSectorTileset(atlas, static_cast<TextureId>(1));
+		// The drawn pixels come from the `ImageSet` the committed manifest
+		// declares, not from anything the loader resolved (#1128).
+		setSectorTileset(test_install::sectorFromManifest(context, atlas,
+			"SectorAtlas"), static_cast<TextureId>(1));
 		require(sectorSurfaceVariantCount(drawingSectorSheet(), "room") == 3,
 			"The installed atlas does not report the family the file declared");
-		return atlas;
+		return test_install::sectorFromManifest(context, atlas, "SectorAtlas");
 	}
 
 	std::string describe(std::vector<core::SectorSurfaceVariant> const& entries)

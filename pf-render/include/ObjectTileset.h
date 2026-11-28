@@ -10,11 +10,24 @@
 // region plus the render semantics the authored tileset declared for it
 // (#1014).
 using ObjectSprite = TileArtwork;
-struct ObjectTileset
+
+// What the authored object tileset loader produces: the sheet's own
+// dimensions, every sprite's authored placement and render semantics, and
+// no drawn rectangle.
+//
+// The drawn pixels are the atlas's `ImageSet` resource's to declare, and
+// `installAtlasTiles()` is the only place one is chosen (#1128). This is
+// the half of the install that reads the authored file; the installed
+// `ObjectTileset` below is what the renderer draws. A set that has only
+// been loaded has no pixels and draws nothing - which is the point: the
+// way to get a drawable object atlas is to install one.
+struct AuthoredObjectTileset
 {
     std::filesystem::path image;
     int width{}, height{};
-    std::map<std::string, ObjectSprite> sprites;
+    // Every sprite the sheet authors, base and variant alike, with its cell
+    // and its content measured inside that cell.
+    AuthoredTileMap sprites;
     // How many variants each base sprite declared (#1053). The version 2
     // object format derives a declared family the way the sector format
     // does, and the count is kept beside the sprites rather than counted back
@@ -26,13 +39,26 @@ struct ObjectTileset
     // Nothing computes these: they are the placement the file states, read
     // straight through, which is what makes moving a tile a data edit.
     std::map<std::string, AuthoredCell> cells;
-    // Resolves every sprite's cell and content rectangle into image pixels using
-    // the manifest's own authored tile grid. That grid need not be the World
-    // cell - it only has to divide the image evenly (#1006).
-    static ObjectTileset load(std::filesystem::path const& path);
     // True when the tileset declares its own drawn size and render offset
     // per tile (version 2). A version 1 set derives them from each tile's
     // content rect instead, and so makes no declaration to check (#1022).
+    bool declaresRenderSemantics{ false };
+    static AuthoredObjectTileset load(std::filesystem::path const& path);
+};
+
+// An installed Objects atlas: the pixel regions the `ImageSet` declares,
+// each paired with the render semantics the authored tileset declared under
+// the same name. This is what the object renderer draws, and it exists only
+// on the far side of an install.
+struct ObjectTileset
+{
+    std::filesystem::path image;
+    int width{}, height{};
+    std::map<std::string, ObjectSprite> sprites;
+    // How many variants each base sprite declared, carried across the
+    // install because a paired region says nothing about the base that
+    // declared it (#1053).
+    std::map<std::string, int> variantCounts;
     bool declaresRenderSemantics{ false };
 };
 
@@ -70,8 +96,13 @@ std::vector<ObjectTileExpectation> const& requiredObjectTiles();
 // multi-line diagnostic naming every tile that is missing, and for each
 // mismatch the declared value beside the expected one. The message is
 // written to be acted on: it names the tile, the atlas, and what differs.
+//
+// It reads the installed map: presence is a fact about the pairing, since
+// a tile the `ImageSet` never declared was never installed however loudly
+// the tileset authored it, while the drawn size and render offset the
+// pairing carries come from the tileset unchanged (#1022, #1128).
 std::string checkObjectAtlasContract(std::string const& atlasName,
-    std::map<std::string, ObjectSprite> const& sprites);
+    TileArtworkMap const& sprites);
 
 void setObjectTileset(ObjectTileset tileset, TextureId texture);
 void clearObjectTileset();

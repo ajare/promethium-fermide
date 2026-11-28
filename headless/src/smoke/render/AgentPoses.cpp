@@ -3,6 +3,7 @@
 #include "Checks.h"
 #include "AgentPoseTestAccess.h"
 #include "Render.h"
+#include "AtlasInstallForTest.h"
 #include "ObjectTileset.h"
 #include "UISettings.h"
 #include <cmath>
@@ -50,8 +51,8 @@ namespace
 			clearAgentTileset();
 			if (sprite)
 			{
-				auto tiles = ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
-				setAgentTileset(std::move(tiles), static_cast<TextureId>(1));
+				setAgentTileset(test_install::v1Fixture(context,
+					"resources/textures/objects.tileset.yaml"), static_cast<TextureId>(1));
 			}
 			for (float zoom : {1.f, 2.f})
 			{
@@ -227,10 +228,10 @@ namespace
 		}
 		// Real Human tiles carry their shortened/rotated artwork already. The
 		// renderer uses native tile dimensions and unchanged UV orientation.
-		auto tiles = ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
-		auto const regions = tiles.sprites;
-		auto const atlasWidth = tiles.width, atlasHeight = tiles.height;
-		setAgentTileset(std::move(tiles), static_cast<TextureId>(1));
+		auto const authored = AuthoredObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
+		auto const regions = authored.sprites;
+		auto const atlasWidth = authored.width, atlasHeight = authored.height;
+		setAgentTileset(test_install::fromGrid(authored, test_install::kV1TileWidth, test_install::kV1TileHeight), static_cast<TextureId>(1));
 		auto humanId = world.createAgent("Human reference", 0, 0, 4.5f);
 		auto* human = world.lookupAgent(humanId).entity;
 		Vec2 standingSize{};
@@ -238,7 +239,7 @@ namespace
 			core::Pose::Crouching, core::Pose::Crawling})
 		{
 			core::AgentPoseTestAccess::set(*human, pose);
-			auto const& region = regions.at(human->getPoseImageTile()).region;
+			auto const region = authored_grid::region(regions.at(human->getPoseImageTile()), test_install::kV1TileWidth, test_install::kV1TileHeight);
 			WorldDrawList list(WorldDrawList::ClipRectangle{{-2000,-2000},{2000,2000}});
 			renderAgent(human, &list);
 			require(list.commands().size() == 2, "Human did not draw its dedicated pose tile");
@@ -261,9 +262,9 @@ namespace
 		// Either missing required tile must fall back, even when the other exists.
 		for (auto const* absent : {"human-standing", "human-crawling"})
 		{
-			auto incomplete = ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
+			auto incomplete = AuthoredObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml"));
 			incomplete.sprites.erase(absent);
-			setAgentTileset(std::move(incomplete), static_cast<TextureId>(1));
+			setAgentTileset(test_install::fromGrid(incomplete, test_install::kV1TileWidth, test_install::kV1TileHeight), static_cast<TextureId>(1));
 			WorldDrawList missing(WorldDrawList::ClipRectangle{{-2000,-2000},{2000,2000}});
 			renderAgent(human, &missing);
 			require(missing.commands().size() == 2, "Missing pose or Standing tile did not draw a rectangle");
@@ -273,13 +274,13 @@ namespace
 					"Missing required Agent tile silently substituted artwork");
 			}
 		}
-		setAgentTileset(ObjectTileset::load(context.fixture("resources/textures/objects.tileset.yaml")), static_cast<TextureId>(1));
+		setAgentTileset(test_install::v1Fixture(context, "resources/textures/objects.tileset.yaml"), static_cast<TextureId>(1));
 		// A short non-Human Standing tile keeps its own proportions and UVs.
 		std::ifstream botInput(context.fixture("resources/test-worlds/cleaning-bot.agent.lua"));
 		std::string botSource{std::istreambuf_iterator<char>(botInput), {}};
 		require(world.attachAgentType("cleaning-bot.agent.lua", botSource, &diagnostic), diagnostic);
 		auto botId = world.createAgent("CleaningBot", "Cleaner", 0, 0, 5.5f);
-		auto const& botRegion = regions.at("cleaning-bot-standing").region;
+		auto const botRegion = authored_grid::region(regions.at("cleaning-bot-standing"), test_install::kV1TileWidth, test_install::kV1TileHeight);
 		auto* bot = world.lookupAgent(botId).entity;
 		struct SelectionScope {
 			core::Agent* previous{gSelectedAgent};

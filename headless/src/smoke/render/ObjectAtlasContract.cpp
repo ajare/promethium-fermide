@@ -24,6 +24,7 @@
 // designed fallback, and a fallback that quietly draws something else is
 // precisely the thing a contract check exists for (#1064).
 
+#include "AtlasInstallForTest.h"
 #include "Checks.h"
 
 #include "ObjectTileset.h"
@@ -731,16 +732,27 @@ namespace
 		"shuttle-L0", "shuttle-M0", "shuttle-R0", "shuttle-connector",
 	};
 
+	// The installed map for an authored set, mutated or not. The contract
+	// reads the installed map: whether a tile is in the atlas at all is a
+	// fact about the pairing with a manifest, and a tile the manifest never
+	// declared is not in the atlas however loudly the tileset authored it
+	// (#1128).
+	TileArtworkMap installedSprites(AuthoredObjectTileset const& atlas)
+	{
+		return test_install::fromGrid(atlas, authored_grid::kNewTileWidth,
+			authored_grid::kNewTileHeight).sprites;
+	}
+
 	// The shipped set passes, and passes with no diagnostic at all: an
 	// empty string is the whole signal that a World may select this atlas.
 	void shippedObjectsAtlasSatisfiesTheContract(smoke::Context const& context)
 	{
-		auto const atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto const atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		require(atlas.declaresRenderSemantics,
 			"objects-new.tileset.yaml is a version 2 set but reports no declared "
 			"render semantics, so the contract would skip it");
 		auto const diagnostic = checkObjectAtlasContract("ObjectAtlas",
-			atlas.sprites);
+			installedSprites(atlas));
 		require(diagnostic.empty(),
 			"The shipped Objects atlas does not satisfy its own contract: "
 			+ diagnostic);
@@ -828,7 +840,7 @@ namespace
 	// the fix is not a search.
 	void everyTileNameAskedOfTheAtlasIsCarried(smoke::Context const& context)
 	{
-		auto const atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto const atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		require(atlas.declaresRenderSemantics,
 			"objects-new.tileset.yaml reports no declared render semantics, so the "
 			"atlas this check resolves drawn names against is not the version 2 "
@@ -844,7 +856,7 @@ namespace
 		// from that half of the contract - refusing them would refuse every
 		// World that selects one - but a name offered as the version 1 arm
 		// of a fallback still has to be a name it actually carries.
-		auto const legacy = ObjectTileset::load(
+		auto const legacy = AuthoredObjectTileset::load(
 			context.fixture(kLegacyObjectsTileset));
 		require(!legacy.declaresRenderSemantics,
 			"The version 1 object tileset reports declared render semantics, so "
@@ -963,7 +975,7 @@ namespace
 		auto const icon = paletteIconTile(context, slot);
 		auto const where = kEditorPaletteSource + ":" + std::to_string(icon.line);
 
-		auto const atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto const atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		require(atlas.sprites.count(icon.text) != 0,
 			lowerFirst(slot.label) + " asks the Objects slot for '" + icon.text
 			+ "' (" + where + ") and the shipped Objects atlas does not carry it, "
@@ -1068,7 +1080,9 @@ namespace
 		smoke::Context const& context, PaletteSlot const& slot)
 	{
 		auto const icon = paletteIconTile(context, slot);
-		auto const shipped = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto const shipped = test_install::fromGrid(
+			AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset)),
+			authored_grid::kNewTileWidth, authored_grid::kNewTileHeight);
 		setObjectTileset(shipped, static_cast<TextureId>(1));
 		WorldDrawList drawn(WorldDrawList::ClipRectangle{{-1000, -1000}, {1000, 1000}});
 		require(drawObjectSprite(icon.text.c_str(), &drawn, {10.0f, 10.0f},
@@ -1176,7 +1190,9 @@ namespace
 		// Resolve the ratio against the shipped atlas's region for the tile
 		// the slot draws, so the numbers compared are the artwork's own
 		// rather than ones this check remembered.
-		auto const atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto const atlas = test_install::fromGrid(
+			AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset)),
+			authored_grid::kNewTileWidth, authored_grid::kNewTileHeight);
 		setObjectTileset(atlas, static_cast<TextureId>(1));
 		auto const region = objectSpriteSize(icon.text.c_str());
 		clearObjectTileset();
@@ -1299,10 +1315,10 @@ namespace
 	// A required tile absent from the atlas is refused, by name.
 	void aMissingRequiredTileIsRefused(smoke::Context const& context)
 	{
-		auto atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		atlas.sprites.erase("lift-car");
 		auto const diagnostic = checkObjectAtlasContract("BrokenAtlas",
-			atlas.sprites);
+			installedSprites(atlas));
 		require(!diagnostic.empty(),
 			"An Objects atlas with no 'lift-car' tile was accepted");
 		require(diagnostic.find("lift-car") != std::string::npos,
@@ -1316,10 +1332,10 @@ namespace
 	// fix is obvious rather than a search.
 	void aMismatchedDrawnSizeIsRefused(smoke::Context const& context)
 	{
-		auto atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		atlas.sprites.at("door-L0").drawnSize = { 1.0f, 0.7f };
 		auto const diagnostic = checkObjectAtlasContract("WideDoorAtlas",
-			atlas.sprites);
+			installedSprites(atlas));
 		require(diagnostic.find("door-L0") != std::string::npos,
 			"The drawn-size refusal does not name the Door leaf tile: " + diagnostic);
 		require(diagnostic.find("1 x 0.7") != std::string::npos
@@ -1337,10 +1353,10 @@ namespace
 	// floor it supports.
 	void aMismatchedRenderOffsetIsRefused(smoke::Context const& context)
 	{
-		auto atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		atlas.sprites.at("walkway").offset = { 0.0f, 0.0f };
 		auto const diagnostic = checkObjectAtlasContract("FloatingWalkwayAtlas",
-			atlas.sprites);
+			installedSprites(atlas));
 		require(diagnostic.find("walkway") != std::string::npos,
 			"The offset refusal does not name the Walkway tile: " + diagnostic);
 		require(diagnostic.find("render offset") != std::string::npos,
@@ -1355,12 +1371,12 @@ namespace
 	// first one would make someone fix a tile, reload, and hit the next.
 	void everyProblemIsReportedAtOnce(smoke::Context const& context)
 	{
-		auto atlas = ObjectTileset::load(context.fixture(kNewObjectsTileset));
+		auto atlas = AuthoredObjectTileset::load(context.fixture(kNewObjectsTileset));
 		atlas.sprites.erase("marker");
 		atlas.sprites.at("door-L0").drawnSize = { 0.5f, 0.5f };
 		atlas.sprites.at("walkway").offset = { 0.1f, 0.0f };
 		auto const diagnostic = checkObjectAtlasContract("ManyWaysAtlas",
-			atlas.sprites);
+			installedSprites(atlas));
 		require(diagnostic.find("marker") != std::string::npos
 				&& diagnostic.find("door") != std::string::npos
 				&& diagnostic.find("walkway") != std::string::npos,
@@ -1375,7 +1391,7 @@ namespace
 	// selected, and the default selection has to keep working.
 	void theLegacyObjectAtlasIsExempt(smoke::Context const& context)
 	{
-		auto const atlas = ObjectTileset::load(
+		auto const atlas = AuthoredObjectTileset::load(
 			context.fixture("resources/textures/objects.tileset.yaml"));
 		require(!atlas.declaresRenderSemantics,
 			"The version 1 object tileset reports declared render semantics, so "
