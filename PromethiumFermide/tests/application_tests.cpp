@@ -45,7 +45,6 @@ void require(bool condition, char const* message) {
 std::string headlessAtlasLocation(std::string const& name) {
   static std::map<std::string, std::string> const locations{
       {"SectorAtlasImage", "textures/sectors-new.png"},
-      {"SectorAtlasImageLayer1", "textures/sectors-new-layer1.png"},
       {"ObjectAtlasImage", "textures/objects-new.png"},
       {"AgentAtlasImage", "textures/agents-new.png"},
       {"FurnitureAtlasImage", "textures/furniture-new.png"},
@@ -1008,7 +1007,7 @@ int main(int argc, char** argv) {
       // `declareResource` on a null one and take the process with it. The
       // stand-ins decode the real PNGs and stop at the upload boundary,
       // which is the point: this drives the resource graph, not a GPU.
-      for (auto name : {"SectorAtlasImage", "SectorAtlasImageLayer1", "ObjectAtlasImage",
+      for (auto name : {"SectorAtlasImage", "ObjectAtlasImage",
                        "AgentAtlasImage", "FurnitureAtlasImage", "StationAtlasImage",
                        "StationFurnitureAtlasImage", "DoctorFemale1AtlasImage"})
         manager.addResource(std::make_shared<HeadlessAtlasImage>(name, manager, failAtlas, location));

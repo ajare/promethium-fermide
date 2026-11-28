@@ -268,18 +268,14 @@ set(names
     atlasInstall/everyShippedAgentPoseTileResolvesInTheInstalledAgentAtlas
     atlasInstall/everyShippedFurnitureTileResolvesInTheInstalledFurnitureAtlas
     atlasInstall/installedSectorSheetsAreKeyedByAtlasName
-    atlasInstall/aLayerSheetInstalledAlongsideNeverTakesTheDrawnSheet
+    atlasInstall/aSheetInstalledAlongsideNeverTakesTheDrawnSheet
     atlasInstall/theDrawPathDrawsTheSheetInstalledLast
     atlasInstall/aDrawHelperDrawsTheSheetItIsHanded
     atlasInstall/aRefusedSectorSheetInstallReplacesItsEntryAndReports
     atlasInstall/aSectorTriangleCarriesTheSheetItWasDrawnFrom
-    atlasInstall/twoSheetsInOneStreamBecomeTwoBatches
-    atlasInstall/eachSheetKeepsItsOwnBatchWhenTheOrderMoves
     atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet
     artworkReload/aChangedSecondSheetIsPickedUp
     artworkReload/theAtlasSetRegistryIsReparsed
-    artworkReload/everyFailedSheetIsNamedAndTheOthersKeepServing
-    artworkReload/aRefusedTilesetPairingLeavesTheDrawnSheetServing
     sheetHoldings/anUnboundSheetIsReleasedAndComesDown
     sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes
     sheetHoldings/aSecondHolderKeepsTheSheetUpWhenThisOneLetsGo

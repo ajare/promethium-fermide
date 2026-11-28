@@ -526,17 +526,16 @@ namespace
 		auto const registry = atlasSetRegistry(context);
 		auto const atlases = registeredImageSets(entries);
 
-		// AC: all eight registered `ImageSet`s - the four viewport atlases,
-		// the three themed sheets, and the Layer-1 Sector copy (#1086). The
-		// count is asserted rather than assumed so a ninth atlas is noticed
-		// the day it is registered and paired here, and so a sheet dropping out
-		// of the manifest fails here rather than going untested.
-		require(atlases.size() == 8, "The shipped manifest registers "
+		// AC: all seven registered `ImageSet`s - the four viewport atlases
+		// and the three themed sheets. The count is asserted rather than
+		// assumed so an eighth atlas is noticed the day it is registered and
+		// paired here, and so a sheet dropping out of the manifest fails here
+		// rather than going untested.
+		require(atlases.size() == 7, "The shipped manifest registers "
 			+ std::to_string(atlases.size()) + " `ImageSet`s; the install path is "
 			"being asserted against " + std::to_string(atlases.size())
 			+ ", and every atlas outside this set installs untested. The bundle "
-			"ships the four viewport atlases, the three themed sheets and the "
-			"Layer-1 Sector copy.");
+			"ships the four viewport atlases and the three themed sheets.");
 		// AC: every registered atlas is covered by the atlas-set registry.
 		for (auto const& name : atlases)
 			require(registry.count(name), "The shipped manifest registers the "
@@ -1688,7 +1687,7 @@ namespace
 			"here can tell one sheet's pixels from the other's");
 		// A name nothing installed resolves to nothing, rather than to the
 		// sheet that happens to be drawn.
-		require(registry.find("SectorAtlasLayer2") == nullptr, "The registry "
+		require(registry.find("SectorAtlasAlternate") == nullptr, "The registry "
 			"resolved a Sector sheet under a name no install ever used");
 	}
 
@@ -1703,7 +1702,7 @@ namespace
 	// shipped sheets, because the only version worth having is the one that
 	// runs the install the application runs.
 	// ------------------------------------------------------------------
-	void aLayerSheetInstalledAlongsideNeverTakesTheDrawnSheet(smoke::Context const& context)
+	void aSheetInstalledAlongsideNeverTakesTheDrawnSheet(smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
 		StagedAtlasDirectory staged{ context, "alongside-sector-sheet",
@@ -2006,7 +2005,7 @@ namespace
 
 	// ------------------------------------------------------------------
 	// The two Sector sheets this ticket installs side by side: the World's
-	// default and the Layer-1 sheet that ships beside it (#1086). They are
+	// default and the Station sheet that ships beside it. They are
 	// the pair every check below needs, because a sheet identity that has
 	// only one sheet to choose between is not testable - it cannot be
 	// wrong.
@@ -2020,35 +2019,35 @@ namespace
 	{
 	public:
 		TwoInstalledSheets(smoke::Context const& context, std::string const& tag)
-			: mStaged(context, tag, { "SectorAtlas", "SectorAtlasLayer1" })
+			: mStaged(context, tag, { "SectorAtlas", "StationAtlas" })
 		{
 			std::string diagnostic;
 			mInstaller.installSectorSlot("SectorAtlas",
 				mStaged.load("SectorAtlas"), diagnostic);
 			require(diagnostic.empty(), "Staging the shipped SectorAtlas beside "
-				"the Layer-1 sheet was refused: " + diagnostic);
+				"the Station sheet was refused: " + diagnostic);
 			diagnostic.clear();
-			mInstaller.installSectorSlot("SectorAtlasLayer1",
-				mStaged.load("SectorAtlasLayer1"), diagnostic);
-			require(diagnostic.empty(), "Staging the shipped SectorAtlasLayer1 "
+			mInstaller.installSectorSlot("StationAtlas",
+				mStaged.load("StationAtlas"), diagnostic);
+			require(diagnostic.empty(), "Staging the shipped StationAtlas "
 				"beside the default sheet was refused: " + diagnostic);
-			// The Layer-1 sheet was installed last, so it is the sheet the
+			// The Station sheet was installed last, so it is the sheet the
 			// draw path reaches and the default is the one that has to be
 			// named from here on. If that ever stops being true the checks
 			// below would be comparing a sheet with itself.
 			require(pf::render::sectorSheetRegistry().drawingName()
-				== "SectorAtlasLayer1", "The Layer-1 sheet was installed last "
+				== "StationAtlas", "The Station sheet was installed last "
 				"and the registry is drawing '"
 				+ pf::render::sectorSheetRegistry().drawingName()
 				+ "', so this fixture is not the pair it claims to be");
 			mDefault = pf::render::sectorSheetRegistry().find("SectorAtlas");
-			mLayer = pf::render::sectorSheetRegistry().find("SectorAtlasLayer1");
-			require(mDefault != nullptr && mLayer != nullptr
-				&& mDefault != mLayer, "Two Sector sheets were installed and the "
+			mAlternate = pf::render::sectorSheetRegistry().find("StationAtlas");
+			require(mDefault != nullptr && mAlternate != nullptr
+				&& mDefault != mAlternate, "Two Sector sheets were installed and the "
 				"registry does not resolve two distinct entries under their "
 				"names, so there is nothing here for an identity to choose "
 				"between");
-			require(mDefault->installed() && mLayer->installed(), "One of the "
+			require(mDefault->installed() && mAlternate->installed(), "One of the "
 				"two installed Sector sheets has nothing behind its handle, so "
 				"the draw below would emit no triangles to read an identity off");
 		}
@@ -2058,16 +2057,11 @@ namespace
 			return mDefault;
 		}
 
-		pf::render::InstalledSectorSheet const* layerSheet() const
-		{
-			return mLayer;
-		}
-
 	private:
 		StagedAtlasDirectory mStaged;
 		pf::render::AtlasInstaller mInstaller;
 		pf::render::InstalledSectorSheet const* mDefault{};
-		pf::render::InstalledSectorSheet const* mLayer{};
+		pf::render::InstalledSectorSheet const* mAlternate{};
 	};
 
 	// The clip every sheet check draws under: wide enough that no cell is
@@ -2104,26 +2098,6 @@ namespace
 		return triangles;
 	}
 
-	// Two triangle runs that differ in nothing but the sheet they carry.
-	// Stated as a precondition rather than assumed: if the two draws did not
-	// agree on geometry and uv, a split could be blamed on the sheet when
-	// it was really caused by something else, and the check would pass
-	// without proving anything about the identity.
-	bool geometryMatches(WorldDrawList::Triangle const& left,
-		WorldDrawList::Triangle const& right)
-	{
-		for (int corner = 0; corner < 3; ++corner)
-			if (left.positions[corner].x != right.positions[corner].x
-				|| left.positions[corner].y != right.positions[corner].y
-				|| left.texcoords[corner].x != right.texcoords[corner].x
-				|| left.texcoords[corner].y != right.texcoords[corner].y)
-				return false;
-		return left.clip.minimum.x == right.clip.minimum.x
-			&& left.clip.minimum.y == right.clip.minimum.y
-			&& left.clip.maximum.x == right.clip.maximum.x
-			&& left.clip.maximum.y == right.clip.maximum.y;
-	}
-
 	// ------------------------------------------------------------------
 	// AC (#1089): a recorded Sector triangle keeps the Sector atlas as its
 	// family and gains a sheet identity that resolves to an installed sheet
@@ -2141,7 +2115,7 @@ namespace
 	{
 		ClearInstalledTilesets guard;
 		TwoInstalledSheets sheets{ context, "triangle-sheet-identity" };
-		// Drawn from the default sheet while the draw path is on the Layer-1
+		// Drawn from the default sheet while the draw path is on the Station
 		// one, so the identity that comes back cannot be the drawn sheet's
 		// name picked up off the registry by a helper that ignored its
 		// argument.
@@ -2184,158 +2158,6 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
-	// AC (#1089): two installed Sector sheets in one recorded stream
-	// become two batches with distinct, resolvable identities, and the
-	// sheet is the only thing that could have caused the split.
-	//
-	// The control is drawn first: one sheet, one rect, one segment. Then
-	// the same rect drawn from each of the two sheets into one stream. Same
-	// clip, same geometry, same uv - the sheet is the only difference, so
-	// a stream that still came back as one segment would be one batch
-	// binding whichever texture it was created against, which is the exact
-	// failure this ticket exists to remove.
-	// ------------------------------------------------------------------
-	void twoSheetsInOneStreamBecomeTwoBatches(smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		TwoInstalledSheets sheets{ context, "two-sheets-two-batches" };
-
-		WorldDrawList oneSheet{ sheetCheckClip() };
-		drawOneCorridorCell(sheets.defaultSheet(), &oneSheet);
-		auto const control = pf::render::buildDrawSegments(oneSheet);
-		require(control.size() == 1, "One sheet drawn as one cell came back as "
-			+ std::to_string(control.size()) + " segments, so the control is "
-			"not one batch and the two-sheet case below proves nothing");
-		require(!control[0].triangles.empty(), "The control sheet drew no "
-			"triangles into its segment");
-
-		WorldDrawList twoSheets{ sheetCheckClip() };
-		drawOneCorridorCell(sheets.defaultSheet(), &twoSheets);
-		drawOneCorridorCell(sheets.layerSheet(), &twoSheets);
-		auto const segments = pf::render::buildDrawSegments(twoSheets);
-		require(segments.size() == 2, "Two Sector sheets drawn into one stream "
-			"came back as " + std::to_string(segments.size()) + " segment(s), so "
-			"adjacent triangles from different sheets merged into one batch and "
-			"one of them will be drawn with the other's texture (#1089)");
-		require(segments[0].triangles.size() == control[0].triangles.size()
-			&& segments[1].triangles.size() == control[0].triangles.size(),
-			"The two-sheet stream did not draw the same number of triangles per "
-			"sheet as the control, so the split below is not the sheet's doing");
-		for (std::size_t corner = 0; corner < control[0].triangles.size();
-			++corner)
-			require(geometryMatches(control[0].triangles[corner],
-					segments[1].triangles[corner]),
-				"The Layer-1 draw produced different geometry or uv from the "
-				"default draw, so this stream does not isolate the sheet as the "
-				"only reason the two segments are separate");
-
-		// Both keep the Sector family, and each carries its own sheet.
-		require(segments[0].texture == WorldDrawList::Texture::SectorAtlas
-			&& segments[1].texture == WorldDrawList::Texture::SectorAtlas,
-			"A Sector segment lost the Sector family, so the family is no "
-			"longer what says which atlas kind a triangle is");
-		require(segments[0].sectorSheet == "SectorAtlas"
-			&& segments[1].sectorSheet == "SectorAtlasLayer1",
-			"The two segments carry '" + segments[0].sectorSheet + "' and '"
-			+ segments[1].sectorSheet + "', which are not the two sheets that "
-			"were drawn");
-		// The identities are distinct and each resolves to the sheet it was
-		// drawn from, which is what a batch needs in order to bind the right
-		// texture rather than the last one installed.
-		auto& registry = pf::render::sectorSheetRegistry();
-		require(segments[0].sectorSheet != segments[1].sectorSheet,
-			"Two different sheets recorded the same identity, so a batch could "
-			"not tell them apart even by resolving it");
-		require(registry.find(segments[0].sectorSheet) == sheets.defaultSheet()
-			&& registry.find(segments[1].sectorSheet) == sheets.layerSheet(),
-			"One of the two recorded identities resolves to a sheet other than "
-			"the one its triangles were drawn from");
-
-		// The frame plan puts the two segments in two batches.
-		WorldRenderSlotAllocator allocator;
-		auto const plan = pf::render::planDrawSlots(segments, allocator);
-		require(plan.size() == segments.size(), "The frame plan does not have "
-			"one entry per segment, so it cannot be walked in stream order and "
-			"draw order would not be preserved");
-		require(plan[0] != plan[1], "Both Sector sheets were planned into batch "
-			+ std::to_string(plan[0]) + ", which is one batch binding one "
-			"texture for two sheets (#1089)");
-		require(allocator.size() == 2, "Two sheets in one frame made "
-			+ std::to_string(allocator.size()) + " batches; the plan is not "
-			"one batch per sheet");
-	}
-
-	// ------------------------------------------------------------------
-	// AC (#1089): a batch belongs to the sheet it binds, not to where that
-	// sheet happened to appear in the stream.
-	//
-	// Three frames through one allocator: the two sheets in one order, the
-	// same two in the other order, then one sheet repeated after the
-	// other's segment. The batch each sheet starts with never moves, the
-	// reversal makes no new batch, and the repeat takes a further batch of
-	// its own sheet rather than the other sheet's. That is what keeps a
-	// frame whose visibility changed - a Layer scrolled behind another -
-	// from drawing one Layer through the other Layer's batch.
-	// ------------------------------------------------------------------
-	void eachSheetKeepsItsOwnBatchWhenTheOrderMoves(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		TwoInstalledSheets sheets{ context, "sheet-batch-order" };
-
-		WorldDrawList first{ sheetCheckClip() };
-		drawOneCorridorCell(sheets.defaultSheet(), &first);
-		drawOneCorridorCell(sheets.layerSheet(), &first);
-		WorldDrawList reversed{ sheetCheckClip() };
-		drawOneCorridorCell(sheets.layerSheet(), &reversed);
-		drawOneCorridorCell(sheets.defaultSheet(), &reversed);
-		WorldDrawList interleaved{ sheetCheckClip() };
-		drawOneCorridorCell(sheets.defaultSheet(), &interleaved);
-		drawOneCorridorCell(sheets.layerSheet(), &interleaved);
-		drawOneCorridorCell(sheets.defaultSheet(), &interleaved);
-
-		WorldRenderSlotAllocator allocator;
-		auto const forward = pf::render::planDrawSlots(
-			pf::render::buildDrawSegments(first), allocator);
-		require(forward.size() == 2 && forward[0] != forward[1],
-			"The first frame did not put the two sheets in two batches");
-		auto const defaultBatch = forward[0];
-		auto const layerBatch = forward[1];
-
-		auto const swapped = pf::render::planDrawSlots(
-			pf::render::buildDrawSegments(reversed), allocator);
-		require(swapped.size() == 2, "The reversed frame planned "
-			+ std::to_string(swapped.size()) + " segments where two sheets were "
-			"drawn");
-		require(swapped[0] == layerBatch, "With the two sheets swapped, the "
-			"Layer-1 segment landed in batch " + std::to_string(swapped[0])
-			+ " instead of the batch " + std::to_string(layerBatch)
-			+ " its own sheet was given, so the batch was keyed by stream "
-			"position and would bind the other sheet's texture");
-		require(swapped[1] == defaultBatch, "With the two sheets swapped, the "
-			"default segment landed in batch " + std::to_string(swapped[1])
-			+ " instead of batch " + std::to_string(defaultBatch));
-
-		auto const third = pf::render::planDrawSlots(
-			pf::render::buildDrawSegments(interleaved), allocator);
-		require(third.size() == 3, "The interleaved frame planned "
-			+ std::to_string(third.size()) + " segments where three cells were "
-			"drawn");
-		require(third[0] == defaultBatch && third[1] == layerBatch,
-			"Adding a segment after the two sheets moved either sheet off the "
-			"batch its own sheet was given, so a sheet's batch depended on what "
-			"came after it in the stream");
-		require(third[2] != defaultBatch && third[2] != layerBatch,
-			"The repeated default segment was planned into a batch already bound "
-			"to another sheet, which would draw it with the wrong texture; a "
-			"repeat of one sheet later in the same frame takes a further batch of "
-			"its own sheet");
-		require(allocator.size() == 3, "Three frames of two sheets made "
-			+ std::to_string(allocator.size()) + " batches; only the repeated "
-			"sheet's second batch should have been added, and the reversal should "
-			"have added none");
-	}
-	// ------------------------------------------------------------------
 	// #1122: every Sector draws the sheet the registry says is drawn.
 	//
 	// #1087 put the sheets in a keyed, GPU-free registry, #1088 made every
@@ -2364,12 +2186,12 @@ namespace
 	public:
 		explicit InstalledSectorSheets(smoke::Context const& context,
 			std::string const& tag)
-			: mStaged(context, tag, { "SectorAtlas", "SectorAtlasLayer1" })
+			: mStaged(context, tag, { "SectorAtlas", "StationAtlas" })
 		{
 			// The alternate sheet first and the World's default last, so the
 			// sheet the draw path reaches is the World's own and the alternate
 			// stands beside it, installed and resolvable but not drawn.
-			install("SectorAtlasLayer1");
+			install("StationAtlas");
 			install("SectorAtlas");
 		}
 
@@ -2654,8 +2476,8 @@ namespace
 		auto const drawn = sheets.drawnName();
 		require(drawn == "SectorAtlas", "This check needs the World's own sheet "
 			"on the draw path, and the draw path is on '" + drawn + "'");
-		require(registry.find("SectorAtlasLayer1") != nullptr
-				&& registry.find("SectorAtlasLayer1") != registry.drawing(),
+		require(registry.find("StationAtlas") != nullptr
+				&& registry.find("StationAtlas") != registry.drawing(),
 			"No second sheet stands beside the drawn one, so every frame would "
 			"name the drawn sheet whatever it resolved to and this check could "
 			"not be wrong");
@@ -2771,15 +2593,6 @@ namespace
 		}
 	}
 
-	// How many of the walked sheets came back with a failure against them.
-	std::size_t reloadFailures(pf::render::SectorSheetReload const& reload)
-	{
-		std::size_t failures{};
-		for (auto const& sheet : reload.sheets)
-			if (!sheet.diagnostic.empty()) ++failures;
-		return failures;
-	}
-
 	void reloadPicksUpAChangedSecondSheet(smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
@@ -2884,280 +2697,6 @@ namespace
 			"install");
 	}
 
-	void reloadNamesEveryFailedSheetAndLeavesTheOthersServing(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		StagedAtlasDirectory staged{ context, "reload-failure",
-			{ "SectorAtlas", "SectorAtlasLayer1", "StationAtlas" } };
-		pf::render::AtlasInstaller installer;
-		installWorldAndAlongsideSheets(installer, staged,
-			{ "SectorAtlasLayer1", "StationAtlas" });
-		auto& registry = pf::render::sectorSheetRegistry();
-		require(registry.size() == 3, "Three Sector sheets were installed and "
-			"the registry holds " + std::to_string(registry.size())
-			+ " before the reload");
-		// The Layer-1 sheet's file goes to something no decoder will take.
-		// Its key sorts between the World's sheet and the Station sheet, so
-		// the walk has to carry on past the failure to reach the last one -
-		// which is the claim this check is really about.
-		{
-			std::ofstream out(staged.directory()
-				/ "textures/sectors-new-layer1.png", std::ios::binary);
-			out << "not a PNG, and not anything a decoder will take";
-		}
-
-		auto const reload = pf::render::reloadSectorSheets(staged.manager(),
-			installer);
-		require(!reload.clean(), "A Sector sheet whose image file no longer "
-			"decodes came back clean from the reload, so nothing was said about "
-			"a sheet that could not be read (#1093)");
-		auto const* failed = reload.find("SectorAtlasLayer1");
-		require(failed != nullptr, "The reload result names no Layer-1 sheet, so "
-			"the walk never reached the sheet whose file was broken");
-		require(failed->diagnostic.find("SectorAtlasLayer1")
-			!= std::string::npos, "The reload diagnostic does not name the "
-			"sheet it failed on: '" + failed->diagnostic + "'");
-		require(reloadFailures(reload) == 1, "Breaking one of three installed "
-			"Sector sheets produced " + std::to_string(reloadFailures(reload))
-			+ " failures; the reload is supposed to name the sheet that failed "
-			"and leave the others alone");
-		// The sheets that came back are still installed, still resolvable as
-		// themselves, and the sheet on screen never moved.
-		require(registry.size() == 3, "The reload left "
-			+ std::to_string(registry.size()) + " sheet(s) in a registry that "
-			"held 3; one bad file took sheets down with it");
-		require(registry.drawingName() == "SectorAtlas", "The reload moved the "
-			"drawn sheet to '" + registry.drawingName() + "' while handling a "
-			"failure that was not its own");
-		auto const* world = registry.find("SectorAtlas");
-		auto const* station = registry.find("StationAtlas");
-		require(world != nullptr && world->installed()
-			&& world->tileset.family == SectorTilesetFamily::New,
-			"The World's own Sector sheet stopped resolving as the New-family "
-			"sheet it was installed as, so a failure on another sheet took it "
-			"down with it");
-		require(station != nullptr && station->installed()
-			&& station->tileset.family == SectorTilesetFamily::Old,
-			"The sheet walked after the failure is not installed, so the reload "
-			"stopped at the first bad file instead of leaving the others serving");
-	}
-
-	// Takes one authored tile out of a staged tileset file and leaves every
-	// other tile in that file as it was. The `ImageSet` still declares the
-	// region, so what the install then finds is a sheet whose pixel regions
-	// outnumber what the tileset authored - the pairing refusal, made by
-	// editing the tileset and nothing but the tileset (#1095).
-	void removeAuthoredTile(std::filesystem::path const& tileset,
-		std::string const& mapKey, std::string const& tileName)
-	{
-		auto document = YAML::LoadFile(tileset.string());
-		require(document.IsMap() && document[mapKey]
-			&& document[mapKey][tileName], "The staged tileset '"
-			+ tileset.string() + "' authors no '" + tileName + "' under `"
-			+ mapKey + "`, so this check has nothing to take away from it");
-		document[mapKey].remove(tileName);
-		std::ofstream out(tileset, std::ios::binary | std::ios::trunc);
-		require(bool(out), "Could not rewrite the staged tileset '"
-			+ tileset.string() + "'");
-		out << YAML::Dump(document);
-	}
-
-	// Which of the atlases the atlas-set registry pairs from the authored
-	// tileset file `tileset`. `SectorAtlas` and `SectorAtlasLayer1` share
-	// one tileset (#1086), so corrupting that file is not a one-sheet
-	// event; the expected failure set is read off the registry rather than
-	// hardcoded, so the checks below keep saying the right thing the day
-	// Layer 1 gets a tileset of its own.
-	std::set<std::string> atlasesPairingFrom(
-		std::map<std::string, RegistryEntry> const& registry,
-		std::string const& tileset)
-	{
-		std::set<std::string> names;
-		for (auto const& [name, entry] : registry)
-			if (entry.tileset == tileset) names.insert(name);
-		return names;
-	}
-
-	// ------------------------------------------------------------------
-	// AC: a reload whose tileset pairing refuses leaves the drawn sheet
-	// serving exactly what it had, still reports the failure, and still
-	// carries on to the sheets after it (#1095).
-	//
-	// The check above breaks a PNG, and a PNG that no longer decodes fails
-	// at the refresh step: no install is attempted at all, so the sheet is
-	// left alone for a reason that has nothing to do with the install path.
-	// This one leaves every image file intact and takes one authored tile
-	// out of the tileset behind the sheet the draw path is drawing. The
-	// refresh succeeds, the `ImageSet` comes back with all of its regions,
-	// and the pairing is what refuses - the shape that used to write a
-	// default-constructed empty sheet over a working one and blank the
-	// World's Sector artwork while reporting the very failure that should
-	// have kept it off the canvas.
-	// ------------------------------------------------------------------
-	void reloadLeavesTheDrawnSheetServingWhenTheTilesetPairingRefuses(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		StagedAtlasDirectory staged{ context, "reload-pairing-refusal",
-			{ "SectorAtlas", "SectorAtlasLayer1", "StationAtlas" } };
-		pf::render::AtlasInstaller installer;
-		installWorldAndAlongsideSheets(installer, staged,
-			{ "SectorAtlasLayer1", "StationAtlas" });
-		auto& registry = pf::render::sectorSheetRegistry();
-
-		// The sheet this check is about is the one on screen, and it is
-		// drawing real artwork before the reload - otherwise there would be
-		// nothing here for a refused reload either to keep or to destroy.
-		require(registry.drawingName() == "SectorAtlas", "This check is about the "
-			"sheet the draw path draws, and the World's own sheet is not what is "
-			"drawing before the reload");
-		auto const* drawnBefore = registry.find("SectorAtlas");
-		require(drawnBefore != nullptr && drawnBefore->installed()
-			&& !drawnBefore->tileset.surfaces.empty(), "The drawn Sector sheet "
-			"installs no surfaces, so there is nothing here for a failed reload "
-			"either to keep or to destroy");
-		auto const surfacesBefore = drawnBefore->tileset.surfaces.size();
-		auto const boundariesBefore = drawnBefore->tileset.boundaries.size();
-		auto const overlaysBefore = drawnBefore->tileset.overlays.size();
-		auto const widthBefore = drawnBefore->tileset.width;
-		auto const familyBefore = drawnBefore->tileset.family;
-		// The Layer-1 sheet pairs from the same file, so its reload is refused
-		// too. It goes back through the alongside write rather than the drawn
-		// one, and is checked below on the same terms.
-		auto const* layerBefore = registry.find("SectorAtlasLayer1");
-		require(layerBefore != nullptr && layerBefore->installed()
-			&& !layerBefore->tileset.surfaces.empty(), "The Layer-1 Sector sheet "
-			"installs no surfaces, so this check would prove nothing about the "
-			"sheet that reloads alongside the drawn one");
-		auto const layerSurfacesBefore = layerBefore->tileset.surfaces.size();
-
-		// The tileset behind the drawn sheet loses a tile its `ImageSet`
-		// still declares. Nothing else on disk changes, so the refresh half
-		// of the reload succeeds and the refusal lands inside the pairing.
-		auto const entries = atlasSetRegistry(context);
-		auto const corruptedTileset = entries.at("SectorAtlas").tileset;
-		removeAuthoredTile(staged.directory() / corruptedTileset, "overlays",
-			"doorframe-1r-L0");
-		auto const expectedFailures = atlasesPairingFrom(entries, corruptedTileset);
-		require(expectedFailures.count("SectorAtlas"), "The atlas-set registry does "
-			"not pair the drawn sheet from the tileset this check corrupted, so "
-			"the drawn sheet would never see the failure being made");
-
-		// One sheet the walk reaches after the failures changes for real, so
-		// "the walk carried on" is proven by something arriving rather than
-		// by nothing being reported.
-		auto const replacement = staged.directory() / "textures/sectors-new.png";
-		auto const replacementWidth = pngSize(replacement).first;
-		auto const* stationBefore = registry.find("StationAtlas");
-		require(stationBefore != nullptr && stationBefore->installed()
-			&& stationBefore->tileset.width != replacementWidth,
-			"The staged Station sheet already installs at the width of the image "
-			"this check copies over it, so a walk that stopped at the refusals "
-			"would still pass the check below");
-		std::filesystem::copy_file(replacement,
-			staged.directory() / "textures/station-128x320.png",
-			std::filesystem::copy_options::overwrite_existing);
-
-		auto const reload = pf::render::reloadSectorSheets(staged.manager(),
-			installer);
-		require(!reload.clean(), "A Sector sheet whose authored tileset no longer "
-			"pairs with its re-read `ImageSet` came back clean from the reload, so "
-			"the install-refusal shape went unreported (#1095)");
-		require(reload.sheets.size() == 3, "The reload walked "
-			+ std::to_string(reload.sheets.size()) + " sheet(s) out of a registry "
-			"holding 3, so it did not walk the registry");
-
-		// Every sheet the walk reached is accounted for: the ones pairing
-		// from the corrupted file failed and named themselves, and every
-		// other sheet came back.
-		for (auto const& sheet : reload.sheets)
-		{
-			auto const expected = expectedFailures.count(sheet.name) > 0;
-			require(expected == !sheet.diagnostic.empty(), "The reload reported '"
-				+ sheet.name + "' as " + (sheet.diagnostic.empty()
-					? std::string("clean") : "failed: " + sheet.diagnostic)
-				+ "; only the atlases the registry pairs from the corrupted tileset "
-				"are expected to fail, and this sheet "
-				+ std::string(expected ? "is" : "is not") + " one of them");
-			if (expected)
-				require(sheet.diagnostic.find(sheet.name) != std::string::npos,
-					"The reload failure for '" + sheet.name + "' does not name the "
-					"sheet it failed on: '" + sheet.diagnostic + "'");
-		}
-		// The refusal says which tile it could not pair, which is the thing
-		// somebody staring at a sheet that stopped matching its tileset
-		// needs to be told.
-		auto const* failed = reload.find("SectorAtlas");
-		require(failed != nullptr, "The reload result names no drawn sheet, so the "
-			"walk never reached the sheet whose tileset was corrupted");
-		require(failed->diagnostic.find("doorframe-1r-L0") != std::string::npos,
-			"The drawn sheet's reload failure does not name the tile the pairing "
-			"refused: '" + failed->diagnostic + "'");
-
-		// The drawn sheet is the sheet it was. Not one surface replaced.
-		auto const* drawn = registry.find("SectorAtlas");
-		require(drawn != nullptr && drawn->installed(), "The refused reload left no "
-			"installed sheet under the drawn name, so the draw path has nothing to "
-			"draw (#1095)");
-		require(drawn->name == "SectorAtlas", "The sheet under the drawn name now "
-			"calls itself '" + drawn->name + "'");
-		require(drawn->tileset.surfaces.size() == surfacesBefore
-			&& drawn->tileset.boundaries.size() == boundariesBefore
-			&& drawn->tileset.overlays.size() == overlaysBefore,
-			"The refused reload left the drawn sheet with "
-			+ std::to_string(drawn->tileset.surfaces.size()) + " surface(s), "
-			+ std::to_string(drawn->tileset.boundaries.size())
-			+ " boundary tile(s) and "
-			+ std::to_string(drawn->tileset.overlays.size())
-			+ " overlay(s), against the " + std::to_string(surfacesBefore) + "/"
-			+ std::to_string(boundariesBefore) + "/" + std::to_string(overlaysBefore)
-			+ " it held before; the pairing refusal replaced the sheet that was "
-			"drawing (#1095)");
-		require(drawn->tileset.width == widthBefore
-			&& drawn->tileset.family == familyBefore,
-			"The drawn sheet changed its own dimensions or family across a reload "
-			"that refused to re-pair it");
-		require(hasSectorTileSurface(drawingSectorSheet(), "corridor"), "The draw "
-			"path no longer resolves 'corridor' on the sheet it draws, so a reload "
-			"that was only supposed to report a failure took the World's Sector "
-			"artwork down anyway (#1095)");
-		require(registry.drawingName() == "SectorAtlas", "The refused reload moved "
-			"the drawn sheet to '" + registry.drawingName() + "'; a reload that "
-			"could not re-pair a sheet leaves the drawn role exactly where it was");
-		require(registry.size() == 3, "The reload left "
-			+ std::to_string(registry.size()) + " sheet(s) in a registry that held "
-			"3; a pairing refusal took sheets down with it");
-		// The same holds for a sheet that is not the drawn one. The Layer-1
-		// sheet pairs from the same corrupted file, its reload was refused
-		// too, and it keeps what it had instead of being emptied - while
-		// staying out of the drawn role it never held.
-		auto const* layer = registry.find("SectorAtlasLayer1");
-		require(layer != nullptr && layer->installed()
-			&& layer->tileset.surfaces.size() == layerSurfacesBefore,
-			"The refused reload left the Layer-1 sheet with "
-			+ std::to_string(layer ? layer->tileset.surfaces.size() : 0)
-			+ " surface(s) against the " + std::to_string(layerSurfacesBefore)
-			+ " it held, so the alongside write clobbered a sheet its own "
-			"pairing refused (#1095)");
-		require(registry.drawingName() != "SectorAtlasLayer1", "The refused reload "
-			"of a sheet that reloads alongside the drawn one took the drawn role "
-			"for itself");
-
-		// And the walk did carry on: the sheet reached after the refusals
-		// re-read its changed file off disk.
-		auto const* station = registry.find("StationAtlas");
-		require(station != nullptr && station->installed(), "The Station sheet is "
-			"not installed after the reload, so the walk did not survive the "
-			"pairing refusals ahead of it");
-		require(station->tileset.width == replacementWidth, "The Station sheet "
-			"still installs " + std::to_string(station->tileset.width)
-			+ " wide after a reload whose image file had become a "
-			+ std::to_string(replacementWidth) + "-wide one; the walk stopped at "
-			"the pairing refusals before it instead of carrying on to the sheets "
-			"after them (#1095)");
-	}
-
 	// ------------------------------------------------------------------
 	// #1097 - the Sector sheet holdings release what nothing binds.
 	//
@@ -3181,14 +2720,14 @@ namespace
 	// ------------------------------------------------------------------
 
 	// The staged atlas pair every check below works from: the World's own
-	// Sector sheet and the Layer-1 sheet the Layers table binds. Each check
+	// Sector sheet and the Station sheet installed beside it. Each check
 	// stages it under its own tag, so no check reads a directory another one
 	// had still to write.
 	struct StagedSheets
 	{
 		StagedAtlasDirectory staged;
 		StagedSheets(smoke::Context const& context, std::string const& tag)
-			: staged(context, tag, { "SectorAtlas", "SectorAtlasLayer1" })
+			: staged(context, tag, { "SectorAtlas", "StationAtlas" })
 		{
 		}
 
@@ -3244,13 +2783,13 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const held = holdings.hold(manager, "SectorAtlasLayer1");
-		require(held != nullptr, "Holding the Layer-1 Sector sheet produced no "
+		auto const held = holdings.hold(manager, "StationAtlas");
+		require(held != nullptr, "Holding the Station Sector sheet produced no "
 			"resource, so there was nothing here for the release to give back");
 		require(manager.isResourceLoaded(held) && manager.isResourceCreated(held),
-			"The held Layer-1 Sector sheet is not loaded and created, so it was "
+			"The held Station Sector sheet is not loaded and created, so it was "
 			"never actually taken up and coming down would prove nothing (#1097)");
-		require(holdings.holds("SectorAtlasLayer1") && holdings.size() == 1,
+		require(holdings.holds("StationAtlas") && holdings.size() == 1,
 			"The holdings do not report the sheet they took up: "
 			+ heldText(holdings.names()));
 
@@ -3258,7 +2797,7 @@ namespace
 		// GPU bindings down first would have nothing to put down if asking
 		// were the same as releasing.
 		auto const going = holdings.unbound({});
-		require(going == std::vector<std::string>{ "SectorAtlasLayer1" },
+		require(going == std::vector<std::string>{ "StationAtlas" },
 			"An unbound sheet was not named as releasable: " + heldText(going));
 		require(manager.isResourceLoaded(held), "Asking which sheets are unbound "
 			"released one with it; the answer has to arrive before the release so "
@@ -3267,10 +2806,10 @@ namespace
 		require(holdings.release(manager, going) == 1,
 			"Releasing one unbound sheet gave back "
 			+ std::to_string(holdings.size()) + " reference(s), not one");
-		require(!holdings.holds("SectorAtlasLayer1") && holdings.empty(),
+		require(!holdings.holds("StationAtlas") && holdings.empty(),
 			"The holdings still report a sheet that was released: "
 			+ heldText(holdings.names()));
-		require(isDown(manager, held), "The released Layer-1 Sector sheet is still "
+		require(isDown(manager, held), "The released Station Sector sheet is still "
 			"loaded or created, so the release handed back no reference the "
 			"manager counted (#1097)");
 	}
@@ -3284,13 +2823,13 @@ namespace
 		pf::render::SectorSheetHoldings holdings;
 
 		auto const worldSheet = holdings.hold(manager, "SectorAtlas");
-		auto const layerSheet = holdings.hold(manager, "SectorAtlasLayer1");
-		require(worldSheet != nullptr && layerSheet != nullptr && holdings.size() == 2,
+		auto const alternateSheet = holdings.hold(manager, "StationAtlas");
+		require(worldSheet != nullptr && alternateSheet != nullptr && holdings.size() == 2,
 			"Two Sector sheets were not both taken up: " + heldText(holdings.names()));
 
 		// The World's own sheet is still bound; the Layer's is not.
 		auto const going = holdings.unbound({ "SectorAtlas" });
-		require(going == std::vector<std::string>{ "SectorAtlasLayer1" },
+		require(going == std::vector<std::string>{ "StationAtlas" },
 			"Unbinding one of two held sheets named " + heldText(going)
 			+ "; a still-bound sheet was offered up for release, or the unbound "
 			"one was left out (#1097)");
@@ -3305,8 +2844,8 @@ namespace
 			"The still-bound Sector sheet came down with the unbound one, so a "
 			"release that names one sheet took down a sheet somebody still binds "
 			"(#1097)");
-		require(isDown(manager, layerSheet),
-			"The unbound Layer-1 Sector sheet is still standing after its release, "
+		require(isDown(manager, alternateSheet),
+			"The unbound Station Sector sheet is still standing after its release, "
 			"which is the gap #1097 closes");
 	}
 
@@ -3319,18 +2858,18 @@ namespace
 		StagedSheets sheets(context, "holdings-second-holder");
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
-		ExtraHolder other{&manager, manager.acquireResource("SectorAtlasLayer1")};
-		require(other.resource != nullptr, "The manager acquired no Layer-1 Sector "
+		ExtraHolder other{&manager, manager.acquireResource("StationAtlas")};
+		require(other.resource != nullptr, "The manager acquired no Station Sector "
 			"sheet for the second holder");
 		manager.createResource(other.resource);
 		manager.loadResource(other.resource);
 
-		auto const held = holdings.hold(manager, "SectorAtlasLayer1");
+		auto const held = holdings.hold(manager, "StationAtlas");
 		require(held != nullptr && manager.isResourceLoaded(held),
-			"The Layer-1 Sector sheet was not taken up for the holdings");
+			"The Station Sector sheet was not taken up for the holdings");
 
-		require(holdings.release(manager, { "SectorAtlasLayer1" }) == 1,
-			"Releasing the held Layer-1 sheet reported nothing released");
+		require(holdings.release(manager, { "StationAtlas" }) == 1,
+			"Releasing the held Station sheet reported nothing released");
 		require(manager.isResourceLoaded(other.resource),
 			"Releasing the sheet took it down under a holder that still holds it, "
 			"which is the one thing a Sector sheet release must never do (#1097)");
@@ -3338,7 +2877,7 @@ namespace
 		auto const extra = other.resource;
 		other.resource.reset();
 		manager.releaseResource(extra);
-		require(isDown(manager, held), "The last holder of the Layer-1 Sector "
+		require(isDown(manager, held), "The last holder of the Station Sector "
 			"sheet did not bring it down, so the holdings' release was not the "
 			"balanced half of its acquire (#1097)");
 	}
@@ -3353,8 +2892,8 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const first = holdings.hold(manager, "SectorAtlasLayer1");
-		auto const second = holdings.hold(manager, "SectorAtlasLayer1");
+		auto const first = holdings.hold(manager, "StationAtlas");
+		auto const second = holdings.hold(manager, "StationAtlas");
 		require(first == second, "Holding the same sheet twice returned two "
 			"different resources");
 		require(holdings.size() == 1, "Holding the same sheet twice left "
@@ -3365,7 +2904,7 @@ namespace
 			"Releasing a sheet held twice needed more than one release to give it "
 			"back, so the second ask put a reference on the manager that nothing "
 			"could return (#1097)");
-		require(isDown(manager, first), "The Layer-1 Sector sheet is still standing "
+		require(isDown(manager, first), "The Station Sector sheet is still standing "
 			"after the one release that should have been enough for it");
 	}
 
@@ -3409,14 +2948,14 @@ namespace
 		pf::render::SectorSheetHoldings holdings;
 
 		auto const worldSheet = holdings.hold(manager, "SectorAtlas");
-		auto const layerSheet = holdings.hold(manager, "SectorAtlasLayer1");
+		auto const alternateSheet = holdings.hold(manager, "StationAtlas");
 		require(holdings.size() == 2, "Two Sector sheets were not both taken up: "
 			+ heldText(holdings.names()));
 		require(holdings.releaseAll(manager) == 2,
 			"Releasing two held sheets gave back something other than two");
 		require(holdings.empty(), "Held sheets survived `releaseAll`: "
 			+ heldText(holdings.names()));
-		require(isDown(manager, worldSheet) && isDown(manager, layerSheet),
+		require(isDown(manager, worldSheet) && isDown(manager, alternateSheet),
 			"A held Sector sheet survived `releaseAll` still loaded or created, so "
 			"the stack's teardown would leave artwork standing after the stack that "
 			"took it up was gone (#1097)");
@@ -3453,8 +2992,8 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<everyShippedFurnitureTileResolvesInTheInstalledFurnitureAtlas> });
 	checks.push_back({ "atlasInstall/installedSectorSheetsAreKeyedByAtlasName",
 		isolated<installedSectorSheetsAreKeyedByAtlasName> });
-	checks.push_back({ "atlasInstall/aLayerSheetInstalledAlongsideNeverTakesTheDrawnSheet",
-		isolated<aLayerSheetInstalledAlongsideNeverTakesTheDrawnSheet> });
+	checks.push_back({ "atlasInstall/aSheetInstalledAlongsideNeverTakesTheDrawnSheet",
+		isolated<aSheetInstalledAlongsideNeverTakesTheDrawnSheet> });
 	checks.push_back({ "atlasInstall/theDrawPathDrawsTheSheetInstalledLast",
 		isolated<theDrawPathDrawsTheSheetInstalledLast> });
 	checks.push_back({ "atlasInstall/aDrawHelperDrawsTheSheetItIsHanded",
@@ -3463,20 +3002,12 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<aRefusedSectorSheetInstallReplacesItsEntryAndReports> });
 	checks.push_back({ "atlasInstall/aSectorTriangleCarriesTheSheetItWasDrawnFrom",
 		isolated<aSectorTriangleCarriesTheSheetItWasDrawnFrom> });
-	checks.push_back({ "atlasInstall/twoSheetsInOneStreamBecomeTwoBatches",
-		isolated<twoSheetsInOneStreamBecomeTwoBatches> });
-	checks.push_back({ "atlasInstall/eachSheetKeepsItsOwnBatchWhenTheOrderMoves",
-		isolated<eachSheetKeepsItsOwnBatchWhenTheOrderMoves> });
 	checks.push_back({ "atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet",
 		isolated<everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet> });
 	checks.push_back({ "artworkReload/aChangedSecondSheetIsPickedUp",
 		isolated<reloadPicksUpAChangedSecondSheet> });
 	checks.push_back({ "artworkReload/theAtlasSetRegistryIsReparsed",
 		isolated<reloadReparsesTheAtlasSetRegistry> });
-	checks.push_back({ "artworkReload/everyFailedSheetIsNamedAndTheOthersKeepServing",
-		isolated<reloadNamesEveryFailedSheetAndLeavesTheOthersServing> });
-	checks.push_back({ "artworkReload/aRefusedTilesetPairingLeavesTheDrawnSheetServing",
-		isolated<reloadLeavesTheDrawnSheetServingWhenTheTilesetPairingRefuses> });
 	checks.push_back({ "sheetHoldings/anUnboundSheetIsReleasedAndComesDown",
 		isolated<anUnboundSheetIsReleasedAndComesDown> });
 	checks.push_back({ "sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes",

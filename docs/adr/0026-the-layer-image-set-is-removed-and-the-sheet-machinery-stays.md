@@ -93,12 +93,51 @@ can bind a sheet - which is why removing the feature is no argument about them.
   batch belongs to the sheet it binds rather than to where that sheet appeared
   in the stream.
 
-The alternate Sector sheet asset stays shipped as well, as an ordinary
-alternate sheet any World may select World-wide. It is the second installed
-sheet that the install, reload and two-batches-in-one-stream checks need in
-order to say anything at all. Its name still carries the removed feature's
-word; the rename touches the manifest, the texture and every check that names
-it, and none of that is part of removing the capability.
+### The placeholder second sheet is deleted, superseding #1118 D5
+
+Spec #1118 decided that `SectorAtlasLayer1` stayed shipped as an ordinary
+alternate sheet and that renaming it was deliberately deferred rather than
+bundled with the removal. **That decision is superseded: the placeholder is
+deleted.** What #1118 asked for was a second installed Sector sheet for the
+checks to drive. What shipped was a byte copy of `SectorAtlas` with a
+hand-copied region list, carrying a comment that admitted the copy does not
+follow the original - when `SectorAtlas` gains a tile the copy has to gain
+it too, or a World drawing it shows magenta. Shipped artwork whose only
+consumer is a test fixture, rotting in step with the sheet it copies, is not
+an asset worth its bytes.
+
+The checks that needed a second installed sheet now drive `StationAtlas`,
+which ships as a real `kind: sector` sheet with its own artwork and its own
+tileset. Nothing about those checks had to change in kind: none of them needed
+the second sheet to resemble the first.
+
+Four checks went with the placeholder rather than being re-factored, because
+what they drove cannot be reached by any sequence of author actions:
+
+- **`atlasInstall/twoSheetsInOneStreamBecomeTwoBatches`** and
+  **`atlasInstall/eachSheetKeepsItsOwnBatchWhenTheOrderMoves`** put two
+  sheets into one recorded stream. Since #1122 every Sector draws the drawn
+  sheet, so no frame the application produces holds two sheets at once. The
+  two also needed the sheets to be tile-identical - the whole force of the
+  check is that the split is blamed on nothing but the sheet - and that is
+  what made a byte copy the only fixture that could drive them.
+- **`artworkReload/everyFailedSheetIsNamedAndTheOthersKeepServing`** and
+  **`artworkReload/aRefusedTilesetPairingLeavesTheDrawnSheetServing`**
+  needed **three** installed sheets: one drawn, one broken, and one reached
+  after the failures to prove the walk carried on. Only two Sector sheets
+  ship, so the registry cannot hold three however many times an author
+  changes the selection.
+
+The reload path keeps its coverage where it is reachable: `aChangedSecondSheetIsPickedUp`
+drives a changed second sheet over a two-sheet registry, which is exactly
+what a World that has had its Sector selection changed once actually has.
+
+What is lost is a guard on the sheet-keyed batch rule in the segment builder.
+The rule stays in the code - a run still ends at a sheet change, and a
+retained batch is still keyed by pipeline *and* texture - and nothing now
+drives two sheets through it. The honest follow-up is whether that rule
+should come out too; it is a larger call than deleting a placeholder, and it
+is not made here.
 
 ## Consequences
 
@@ -119,7 +158,8 @@ it, and none of that is part of removing the capability.
   kept is a separate call from whether the capability it served should come
   back.
 - **The vocabulary is gone, not renamed.** CONTEXT.md no longer defines a Layer
-  Image set, and the Sector artwork documentation describes one drawn sheet. A
+  Image set, the Sector artwork documentation describes one drawn sheet, and
+  no shipped asset, check name or comment still says a Layer owns a sheet. A
   reader who finds the old feature tickets in a search should stop here: the
   chain #1085-#1098 was removed, its per-Layer half entirely, and its kept half
   is described above rather than by the feature that first asked for it.

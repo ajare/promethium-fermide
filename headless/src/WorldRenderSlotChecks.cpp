@@ -49,18 +49,18 @@ int main()
 
 	// Two Sector sheets in one frame are two batches (#1089). A batch binds
 	// one texture, so a key that left the sheet out would hand both the
-	// same batch and one Layer would draw with another Layer's artwork.
+	// same batch and one sheet would draw with another sheet's artwork.
 	slots.beginFrame();
 	auto sectorDefault = slots.acquire(Kind::SectorTriangles, "SectorAtlas");
-	auto sectorLayer1 = slots.acquire(Kind::SectorTriangles, "SectorAtlasLayer1");
-	require(sectorDefault != sectorLayer1);
+	auto sectorAlternate = slots.acquire(Kind::SectorTriangles, "StationAtlas");
+	require(sectorDefault != sectorAlternate);
 	require(slots.size() == 11);
 	// The sheet owns its batch rather than the position in the stream: the
 	// reversed frame finds each sheet back in the batch its own sheet was
 	// given, and makes no new one.
 	slots.beginFrame();
-	require(slots.acquire(Kind::SectorTriangles, "SectorAtlasLayer1")
-		== sectorLayer1);
+	require(slots.acquire(Kind::SectorTriangles, "StationAtlas")
+		== sectorAlternate);
 	require(slots.acquire(Kind::SectorTriangles, "SectorAtlas") == sectorDefault);
 	require(slots.size() == 11);
 	// A sheet repeated later in the same frame takes that sheet's next
@@ -71,7 +71,7 @@ int main()
 	require(slots.acquire(Kind::SectorTriangles, "SectorAtlas") == sectorDefault);
 	auto sectorDefaultAgain = slots.acquire(Kind::SectorTriangles, "SectorAtlas");
 	require(sectorDefaultAgain != sectorDefault
-		&& sectorDefaultAgain != sectorLayer1);
+		&& sectorDefaultAgain != sectorAlternate);
 	require(slots.size() == 12);
 	// The sheet is part of the key and not a pipeline of its own: the same
 	// sheet under a different pipeline is a different batch, and the same
@@ -79,7 +79,12 @@ int main()
 	slots.beginFrame();
 	require(slots.acquire(Kind::ObjectTriangles, "SectorAtlas") != sectorDefault);
 	require(slots.acquire(Kind::SectorTriangles, "StationAtlas") != sectorDefault);
-	require(slots.size() == 14);
+	// Only the cross-kind pairing made a new batch. The Sector pairing found
+	// the batch frame 6 had already made for that sheet, which is the point:
+	// a different sheet under the same kind is a different batch, and it is
+	// different because of the sheet and not because the allocator needed a
+	// fresh one.
+	require(slots.size() == 13);
 	// A frame that names no sheet is still one batch per kind, which is what
 	// every non-Sector family asks for: it has one sheet and needs nothing
 	// said about it. The unnamed Sector kind is its own key and comes back
@@ -87,8 +92,8 @@ int main()
 	// allocator had before a sheet was part of the key.
 	slots.beginFrame();
 	auto sectorUnnamed = slots.acquire(Kind::SectorTriangles);
-	require(sectorUnnamed != sectorDefault && sectorUnnamed != sectorLayer1);
+	require(sectorUnnamed != sectorDefault && sectorUnnamed != sectorAlternate);
 	require(sectorUnnamed == sector);
 	require(slots.acquire(Kind::Lines) == line);
-	require(slots.size() == 14);
+	require(slots.size() == 13);
 }

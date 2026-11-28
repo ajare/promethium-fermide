@@ -104,17 +104,19 @@ makes no new one. Draw order is untouched by any of it: the frame plan is
 indexed by segment, so the renderer submits in the order the stream was
 recorded however the batches are pooled.
 
-The split is observable with no GPU in sight. Two shipped sheets - the
-World's `SectorAtlas` and the alternate sheet that ships beside it,
-`SectorAtlasLayer1` (#1086), an ordinary alternate any World may select as
-its own Sector sheet - are installed through the install
-the application runs, one cell is drawn from each into one stream under one
-clip at one rect, and the segments that come back differ in nothing but
-their identity. The control is drawn beside it: one sheet, one rect, one
-segment, so the split cannot be blamed on the two draws being two draws.
-Each identity then resolves to the sheet it was drawn from, and the two
-resolutions are two different sheets, which is what a batch needs in order
-to bind the right texture rather than the last one installed.
+The identity is observable with no GPU in sight. A cell drawn from an
+installed sheet records a triangle whose sheet identity resolves, through
+the registry the install wrote, back to that same sheet - and it resolves
+with no render context in the process, which is the reason the identity
+sits on the command rather than on the pass.
+
+What a frame carries, though, is one sheet. Since #1122 every Sector on
+every Layer draws the sheet the registry says is drawn, so a stream holding
+two sheets at once is not a shape the application produces. The segment
+builder still ends a run at a sheet change and the slot allocator still
+keys a retained batch by pipeline *and* texture; what no longer has a
+driver is the two-sheet frame itself, and the checks that drove one were
+removed with the placeholder second sheet that made it possible.
 
 Counting rows up from the floor line is what keeps the anchor out of reach of
 the viewport, and it makes the first row worth emitting a subtraction. That
