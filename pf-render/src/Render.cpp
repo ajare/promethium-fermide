@@ -217,73 +217,36 @@ void renderSectorDepthContent(shared_ptr<const core::Sector> sector, WorldDrawLi
 // Laid over the cells one Door stands in, after its leaves. Defined with the
 // doorframe vocabulary further down this file and declared here because the
 // threshold pass is where the frame goes down (#1073). The frame is Sector
-// artwork, so the pass hands it the sheet it frames against rather than
-// letting it ask the install which sheet that is (#1088).
+// artwork, so the pass hands it the sheet that frame draws from rather than
+// letting it resolve a sheet of its own (#1088, #1122).
 void renderDoorframe(std::shared_ptr<const core::Door> const& door,
 	pf::render::InstalledSectorSheet const* sheet, WorldDrawList* drawList);
 
 // Laid over the cells one Window stands in, after its glass. Defined with
 // the windowframe vocabulary further down this file and declared here
 // because the threshold pass is where the frame goes down (#1075), and
-// handed the drawn sheet for the same reason the doorframe is (#1088).
+// handed the drawn sheet for the same reason the doorframe is (#1088,
+// #1122).
 void renderWindowframe(std::shared_ptr<const core::Window> const& window,
 	pf::render::InstalledSectorSheet const* sheet, WorldDrawList* drawList);
 
-// The Sector sheet one Sector draws from: its own Layer's Layer Image set
-// when that Layer binds one and the install registry resolves the name
-// (#1090).
+// Every Sector surface in a drawn frame draws from one sheet: the one the
+// install registry says is drawn, `pf::render::sectorSheetRegistry()
+// .drawing()`. Every place that puts Sector artwork down asks the registry's
+// drawn sheet directly and resolves nothing of its own (#1122).
 //
-// A Layer that binds nothing draws the World's sector Image set, which is
-// the sheet the install path is drawing. The World's selection installs its
-// sheet and makes it the drawn one, so the drawn sheet *is* the World's
-// sheet as installed; asking the drawn sheet rather than the World's name
-// keeps one authority over what is on screen instead of adding a second one
-// that can disagree with what was actually installed.
+// The World's selection installs its sheet and makes it the drawn one, so
+// the drawn sheet *is* the World's sheet as installed, and asking the
+// registry rather than the World keeps one authority over what is on screen
+// instead of a second one that can disagree with what was actually
+// installed. Every Sector on every Layer, and every Doorframe and Windowframe
+// laid against them, reads that same answer, so nothing in the draw path
+// can point at a sheet that is not the one standing.
 //
-// A binding naming a sheet nothing installed at all also draws the World's
-// sheet. That is the fallback for a name this process was never told about
-// - the same recoverable answer a recorded triangle naming an unresolvable
-// sheet gets where its batch binds its texture (#1089), where a bad
-// artwork choice is something to draw past rather than a reason to stop
-// drawing. It is not what a broken *authored* binding gets: the install
-// side puts an empty sheet under such a name (#1096), so the resolve stops
-// here and that Layer paints the missing-art magenta instead of quietly
-// wearing the rest of the World's picture.
-//
-// The index asked of the World is the Sector's own Layer index and not the
-// pass's. A back Sector reached through an aperture is reached with the
-// front pass's `layer` value on some paths and with its own on others, and
-// the binding is a fact about the Sector's Layer rather than about the pass.
-// Resolving it off the Sector is what lets the aperture recursion carry no
-// binding arithmetic of its own: every Sector answers for itself no matter
-// which pass reached it.
-pf::render::InstalledSectorSheet const* sectorDrawSheetFor(uint32_t layerIndex)
-{
-	auto const& registry = pf::render::sectorSheetRegistry();
-	if (gRenderWorld && layerIndex < gRenderWorld->getLayerCount())
-	{
-		auto const& binding = gRenderWorld->layerSectorImageSet(layerIndex);
-		if (binding)
-		{
-			if (auto const* sheet = registry.find(*binding)) return sheet;
-		}
-	}
-	return registry.drawing();
-}
-
-// The sheet a threshold's frame is laid against: the sheet of the Layer the
-// threshold is authored on, which is the wall it frames. A Door and a
-// Window are both authored on the front Layer of the pair they join, so
-// their front Sector is the Layer whose sheet moulds them. A threshold seen
-// through another threshold is drawn by its own Sector's pass and resolves
-// its own Layer the same way, which is why the frame of a back wall's
-// window wears the back Layer's sheet and not the front Layer's.
-pf::render::InstalledSectorSheet const* sectorDrawSheetFor(
-	std::shared_ptr<const core::Sector> const& owner)
-{
-	return owner ? sectorDrawSheetFor(owner->getLayerIndex())
-		: pf::render::sectorSheetRegistry().drawing();
-}
+// A frame with nothing installed draws from a null sheet, which every draw
+// helper answers with the missing-art magenta rather than with nothing at
+// all - the same recoverable answer a recorded triangle naming an
+// unresolvable sheet gets where its batch binds its texture (#1089).
 
 void renderTransitThroughApertures(shared_ptr<const core::Sector> const& transit, uint32_t behindLayer,
 	std::vector<TransitAperture> const& apertures, WorldDrawList* drawList);
@@ -1129,7 +1092,7 @@ void renderDoorLeaves(shared_ptr<const core::Door> door, uint32_t layer,
 		// hole does not match its opening costs a band of wall inside the
 		// moulding rather than the see-through hole it was when the frame
 		// stood in for the wall (#1062, retired by #1073).
-		renderDoorframe(door, sectorDrawSheetFor(door->getFrontSector()),
+		renderDoorframe(door, pf::render::sectorSheetRegistry().drawing(),
 			drawList);
 		drawList->AddDrawCmd();
 	}
@@ -1672,7 +1635,7 @@ void renderWindow(shared_ptr<const core::Window> window, uint32_t layer, LayerRe
 	// that already owns one.
 	if (isDrawnSolid(style))
 	{
-		renderWindowframe(window, sectorDrawSheetFor(window->getFrontSector()),
+		renderWindowframe(window, pf::render::sectorSheetRegistry().drawing(),
 			drawList);
 		drawList->AddDrawCmd();
 	}
@@ -2918,14 +2881,15 @@ void renderSector(shared_ptr<const core::Sector> sector, uint32_t layer, LayerRe
 	// shows through exactly as the canvas was cleared to it.
 	FloorLiftScope const lift{ layerFloorLiftPx(sector->getLayerIndex()) };
 
-	// The sheet every Sector tile in this pass is drawn from, resolved once
-	// for this Sector off its own Layer and handed to every draw helper
-	// below - the surface loop, the boundary strips - so the whole Sector
-	// draws off one sheet and no helper goes looking for it (#1088). The
-	// Layer it is resolved from is the Sector's own and not the pass's,
-	// which is what makes a back Sector reached through an aperture wear
-	// its own Layer's sheet rather than the front Layer's (#1090).
-	auto const sheet = sectorDrawSheetFor(sector->getLayerIndex());
+	// The sheet every Sector tile in this pass is drawn from: the sheet the
+	// install registry says is drawn, taken once for this Sector and handed
+	// to every draw helper below - the surface loop, the boundary strips -
+	// so the whole Sector draws off one sheet and no helper goes looking for
+	// it (#1088). It is the sheet every Sector draws, on every Layer, and the
+	// sheet the Doorframes and Windowframes of this frame are laid against,
+	// so a back Sector reached through an aperture cannot come back wearing
+	// anything else (#1122).
+	auto const sheet = pf::render::sectorSheetRegistry().drawing();
 
 	// A Sector's surface is artwork the installed atlas carries. Every type
 	// asks for a tile of its own family and draws it exactly as the sheet

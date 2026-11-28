@@ -2338,39 +2338,39 @@ namespace
 			"have added none");
 	}
 	// ------------------------------------------------------------------
-	// #1090: a Sector renders from its own Layer's Image set.
+	// #1122: every Sector draws the sheet the registry says is drawn.
 	//
 	// #1087 put the sheets in a keyed, GPU-free registry, #1088 made every
 	// draw helper take the handle it was handed, and #1089 put the sheet on
-	// the recorded triangle. What was missing was the draw path asking which
-	// sheet a Sector wants. It asks the Sector's own Layer, once per Sector,
-	// and hands the handle down - which is why the aperture recursion needs
-	// no arithmetic of its own: a back Sector answers for itself the same
-	// way a front one does, no matter which pass reached it.
+	// the recorded triangle. What #1090 added on top of that - the draw path
+	// asking which sheet a Sector's Layer wants - is what #1122 takes back
+	// out: the draw path asks one question, which sheet is drawn, and every
+	// Sector on every Layer and every frame laid against them gets the same
+	// answer. The aperture recursion still needs no arithmetic of its own;
+	// it now needs no answer of its own either.
 	//
 	// Everything below drives the real render pass over a real World with
 	// the real install behind it and reads the recorded command stream back.
 	// No render stack and no OpenGL context anywhere in the process: the
 	// sheet a triangle carries resolves through the install registry
-	// (#1087), which is the seam this feature was built to be assertable at.
+	// (#1087), which is the seam this was built to be assertable at.
 	// ------------------------------------------------------------------
 
 	// Sector sheets installed through the install the application runs, for
-	// the Layer Image set checks. Three are staged because the precedence
-	// checks need three distinct answers in play at once: the World's own
-	// sheet, the sheet a Layer binds, and a third sheet the World's pick can
-	// move to while that Layer keeps its own.
+	// the checks that read a sheet identity off a recorded frame. Two are
+	// staged because one is not enough to say anything: with a single sheet
+	// installed, every frame names it whatever the draw path resolved, and no
+	// assertion about *which* sheet was named could be wrong (#1122).
 	class InstalledSectorSheets
 	{
 	public:
 		explicit InstalledSectorSheets(smoke::Context const& context,
 			std::string const& tag)
-			: mStaged(context, tag, { "SectorAtlas", "SectorAtlasLayer1",
-				"StationAtlas" })
+			: mStaged(context, tag, { "SectorAtlas", "SectorAtlasLayer1" })
 		{
-			// The Layer-1 sheet first and the World's default last, so the
-			// sheet the draw path reaches is the World's own and a Layer's
-			// binding is the only thing that can move a Layer off it.
+			// The alternate sheet first and the World's default last, so the
+			// sheet the draw path reaches is the World's own and the alternate
+			// stands beside it, installed and resolvable but not drawn.
 			install("SectorAtlasLayer1");
 			install("SectorAtlas");
 		}
@@ -2406,10 +2406,11 @@ namespace
 	};
 
 	// A two-Layer World whose front wall carries one Window and one Door,
-	// both looking into the Layer behind. Those are the two recursions the
-	// binding has to survive: in each case the back Sector is drawn by the
-	// front Sector's pass, under a clip the threshold pushed, and must still
-	// wear its own Layer's sheet rather than the front Layer's.
+	// both looking into the Layer behind. Those are the two recursions that
+	// put a second Layer's Sector surface into one recorded frame: in each
+	// case the back Sector is drawn by the front Sector's pass, under a clip
+	// the threshold pushed, which is what lets a check tell the two Layers
+	// apart by where each draw came from (#1122).
 	struct LayerSheetScene
 	{
 		std::shared_ptr<core::World> world;
@@ -2473,32 +2474,16 @@ namespace
 		return nullptr;
 	}
 
-	// Builds the fixture. `wallKind` says what each Layer carries: `room` is
-	// the ordinary case, and `corridor` is what the precedence check needs,
-	// because the third sheet the World's pick can move to - the shipped
-	// Station theme - is an `ImageSet` that declares one region only,
-	// `corridor`. A Room drawn from that sheet answers the missing-tile
-	// magenta, which is no Sector-family triangle at all, and there would
-	// be nothing left to read a sheet off.
-	LayerSheetScene layerSheetScene(std::string const& wallKind = "room")
+	// Builds the fixture: one Room on each of two Layers, with one Window at
+	// column 1 and one Door at column 3 of the front wall and the back wall
+	// directly behind each of them.
+	LayerSheetScene layerSheetScene()
 	{
-		auto world = std::make_shared<core::World>("Layer image set world", 16,
-			6);
+		auto world = std::make_shared<core::World>("Drawn sheet frame world",
+			16, 6);
 		while (world->getLayerCount() < 2) world->addLayer();
-		if (wallKind == "corridor")
-		{
-			world->addCorridor(0, 0, 0, 4, 1);
-			world->addCorridor(1, 0, 0, 4, 1);
-		}
-		else
-		{
-			require(wallKind == "room", "The fixture was asked for a wall kind "
-				"of '" + wallKind + "', which it knows how to build as neither");
-			world->addRoom("Front", 0, 0, 0, 4, 1);
-			world->addRoom("Back", 1, 0, 0, 4, 1);
-		}
-		// One Window at column 1 and one Door at column 3 of the front wall,
-		// each with the back wall directly behind it.
+		world->addRoom("Front", 0, 0, 0, 4, 1);
+		world->addRoom("Back", 1, 0, 0, 4, 1);
 		world->addSectorWindow(0, 0, 1, 1, 1);
 		world->addSectorDoor(0, 0, 3);
 		world->finishBuild();
@@ -2509,15 +2494,14 @@ namespace
 		scene.front = onlySectorOnLayer(*world, 0);
 		scene.back = onlySectorOnLayer(*world, 1);
 		require(scene.front != nullptr && scene.back != nullptr,
-			"The Layer Image set fixture lost a Layer's wall, so there is no "
-			"front pass to record and nothing behind it to see through an "
-			"aperture");
+			"The fixture lost a Layer's wall, so there is no front pass to "
+			"record and nothing behind it to see through an aperture");
 		scene.window = windowAuthoredOn(scene.front);
 		scene.door = doorAuthoredOn(scene.front);
 		require(scene.window != nullptr && scene.door != nullptr,
 			"The fixture's front wall lost the Window or the Door, so one of the "
-			"two aperture recursions this feature has to survive is not being "
-			"exercised");
+			"two aperture recursions this fixture exists to exercise is not "
+			"being exercised");
 		require(scene.window->getBackSector() == scene.back
 				&& scene.door->getBackSector() == scene.back,
 			"Neither threshold looks into the Layer the fixture put behind it, so "
@@ -2614,32 +2598,6 @@ namespace
 		return out;
 	}
 
-	// The missing-art magenta one recorded pass laid down, split the same
-	// way `drawnSectorTiles` splits its tiles: drawn under the Sector's own
-	// clip, or under one a threshold pushed. A cell whose sheet holds no
-	// such tile is filled with this colour and carries no sheet at all, so
-	// it never appears among the Sector-family triangles and has to be
-	// counted on its own (#1096).
-	std::size_t magentaCells(WorldDrawList const& commands, core::Sector const& own,
-		bool ownClip)
-	{
-		auto const outer = headless::sectorOwnClip(own, wideClip());
-		auto const magenta = packColour(255, 0, 255, 255);
-		std::size_t out{};
-		for (auto const& command : commands.commands())
-		{
-			if (auto const* triangle = std::get_if<WorldDrawList::Triangle>(
-				&command))
-			{
-				if (triangle->texture == WorldDrawList::Texture::None
-					&& triangle->colour == magenta
-					&& sameClip(triangle->clip, outer) == ownClip)
-					++out;
-			}
-		}
-		return out;
-	}
-
 	std::string sheetText(std::vector<DrawnSectorTile> const& tiles)
 	{
 		std::string out;
@@ -2662,436 +2620,104 @@ namespace
 		return out;
 	}
 
-	// The one sheet a Sector's own surface drew, asserted to be exactly one.
-	// A Sector resolves its sheet once per Sector, so more than one answer
-	// across its own cells is the pass disagreeing with itself. `step` names
-	// which arrangement of bindings and World pick the read was taken under,
-	// because the precedence check below takes seven of them and a failure
-	// that does not say which is a failure that has to be found by hand.
-	std::string ownSurfaceSheet(std::string const& step,
-		std::shared_ptr<const core::World> const& world,
-		std::shared_ptr<const core::Sector> const& sector, uint32_t layer)
-	{
-		auto const tiles = underClip(drawnSectorTiles(recordSectorPass(world,
-			sector, layer, LayerRenderStyle::Solid), *sector), true);
-		require(!tiles.empty(), step + ": the Layer-" + std::to_string(layer)
-			+ " Sector drew no Sector-family tile under its own clip, so there "
-			"is no sheet to read back");
-		auto const distinct = distinctSheets(tiles);
-		require(distinct.size() == 1, step + ": one Sector's own surface drew "
-			+ std::to_string(distinct.size()) + " different sheets ('"
-			+ sheetText(tiles) + "'); the binding is resolved once per Sector, so "
-			"every cell of one Sector draws off one sheet");
-		return distinct.front();
-	}
-
 	// ------------------------------------------------------------------
-	// AC: a Layer with a binding draws its own sheet and a Layer without one
-	// draws the World's, in the same frame, with the back Layer reached
-	// through an aperture.
+	// AC (#1122): every Sector triangle in a frame spanning several Layers
+	// names the drawn sheet, so no Layer can point anywhere else.
 	//
-	// The two Layers are told apart by their clip as well as by their sheet:
-	// the front wall's own tiles are drawn under the clip the recorder opened
-	// and the back Sector's under one the Window pushed, so "these are the
-	// two Layers" is a statement about where each draw came from rather than
-	// only about which string it carries.
+	// The frame is recorded through the real Sector pass over a two-Layer
+	// World: the front wall's own surface, the Doorframe and Windowframe
+	// laid against it, and the back wall reached through both apertures.
+	// The two Layers are told apart by their clip - the front wall's tiles
+	// carry the clip the recorder opened, the back wall's carry one the
+	// threshold pushed - so "this frame spans two Layers" is a statement
+	// about where each draw came from rather than about how many Sectors
+	// the fixture happens to hold. A single-Layer fixture cannot produce
+	// the second set, and the check says so outright rather than passing
+	// on one Layer.
+	//
+	// The assertion is made on the recorded draw segments rather than on
+	// the triangles' own fields, because the segment is what a batch
+	// binds: one segment names one sheet, so a Sector that resolved
+	// anywhere else would have opened a segment naming it. The segment
+	// totals are then checked against the stream, so no Sector triangle
+	// escapes the assertion by sitting outside a Sector segment.
+	//
+	// Two sheets stand in the registry the whole time and only one of them
+	// is drawn, so "the drawn sheet" is a choice with something to be
+	// wrong against rather than the only sheet there is.
 	// ------------------------------------------------------------------
-	void aBoundLayerAndAnInheritingLayerDrawDifferentSheetsInOneFrame(
+	void everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet(
 		smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-one-frame" };
+		InstalledSectorSheets sheets{ context, "drawn-sheet-one-frame" };
+		auto& registry = pf::render::sectorSheetRegistry();
+		auto const drawn = sheets.drawnName();
+		require(drawn == "SectorAtlas", "This check needs the World's own sheet "
+			"on the draw path, and the draw path is on '" + drawn + "'");
+		require(registry.find("SectorAtlasLayer1") != nullptr
+				&& registry.find("SectorAtlasLayer1") != registry.drawing(),
+			"No second sheet stands beside the drawn one, so every frame would "
+			"name the drawn sheet whatever it resolved to and this check could "
+			"not be wrong");
+
 		auto const scene = layerSheetScene();
-		require(scene.world->layerSectorImageSet(0) == std::nullopt
-				&& scene.world->layerSectorImageSet(1) == std::nullopt,
-			"A fresh World did not start with every Layer inheriting, so the "
-			"baseline below is not the unbound state");
-		require(sheets.drawnName() == "SectorAtlas", "This check needs the "
-			"World's own sheet on the draw path, and the draw path is on '"
-			+ sheets.drawnName() + "'");
-
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayer1");
-
-		auto const tiles = drawnSectorTiles(recordSectorPass(scene.world,
-			scene.front, 0, LayerRenderStyle::Solid), *scene.front);
-		auto const own = underClip(tiles, true);
-		auto const through = underClip(tiles, false);
-		require(!own.empty(), "The front Sector drew no Sector-family tile at "
-			"all, so there is nothing in this frame to read a sheet off");
-		require(!through.empty(), "Nothing was drawn through an aperture, so this "
-			"frame holds one Layer and cannot show two wearing two sheets");
-
-		for (auto const& tile : own)
-			require(tile.sheet == "SectorAtlas", "A tile of the front Layer - "
-				"which binds nothing - carries '" + tile.sheet + "'; an "
-				"inheriting Layer draws the World's sector Image set, which is the "
-				"sheet the install is drawing");
-		for (auto const& tile : through)
-			require(tile.sheet == "SectorAtlasLayer1", "A Sector reached through "
-				"an aperture carries '" + tile.sheet + "'; it is on Layer 1, "
-				"which binds SectorAtlasLayer1, and the recursion carries no "
-				"binding arithmetic that could have made it wear anything else");
-
-		// Two identities, and they are two installed sheets rather than one
-		// name spelled two ways.
-		require(distinctSheets(tiles).size() == 2, "One frame carried "
-			+ std::to_string(distinctSheets(tiles).size()) + " distinct Sector "
-			"sheet identities where two Layers wearing two sheets was asked for: "
-			+ sheetText(tiles));
-		require(sheets.find("SectorAtlas") != nullptr
-				&& sheets.find("SectorAtlasLayer1") != nullptr
-				&& sheets.find("SectorAtlas") != sheets.find("SectorAtlasLayer1"),
-			"The two identities in the frame do not resolve to two distinct "
-			"installed sheets, so a batch bound to one of them would not know "
-			"which pixels it was binding");
-	}
-
-	// ------------------------------------------------------------------
-	// AC: a back Sector seen through a Window or a Door wears its own
-	// Layer's sheet, never the front Layer's.
-	//
-	// The front Layer is the one bound here, which is what makes this the
-	// hard direction: every tile of the front wall and of the frames set
-	// into it carries the front Layer's own sheet, and the back Sector -
-	// drawn by that same pass, from inside the threshold draw - has to come
-	// back on the World's sheet rather than picking up the front Layer's.
-	// A pass that resolved the sheet once per pass rather than once per
-	// Sector could not produce this picture, and a frame pass that still
-	// asked the install rather than the threshold's own Sector would come
-	// back with the World's sheet on the front wall.
-	// ------------------------------------------------------------------
-	void aBackSectorThroughAnApertureNeverWearsTheFrontLayersSheet(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-aperture" };
-		auto const scene = layerSheetScene();
-		scene.world->setLayerSectorImageSet(0, "SectorAtlasLayer1");
-		require(scene.world->layerSectorImageSet(1) == std::nullopt,
-			"Layer 1 was expected to be left unbound for this check");
-
 		// The Door is driven open. A closed Door culls the space behind it,
-		// so a closed fixture would silently exercise the Window alone and the
-		// Door half of the AC would go untested.
+		// so a closed fixture would silently exercise the Window alone and
+		// leave one of the two aperture recursions unreached.
 		driveTo(scene.door, 0.5f);
 
-		auto const tiles = drawnSectorTiles(recordSectorPass(scene.world,
-			scene.front, 0, LayerRenderStyle::Solid), *scene.front);
-		auto const own = underClip(tiles, true);
-		auto const through = underClip(tiles, false);
-		require(own.size() >= 8, "The front wall drew only "
-			+ std::to_string(own.size()) + " Sector tiles; a four-cell wall plus "
-			"the Window and Door frames over it is more than this, so the frame "
-			"passes may not have run");
-		require(through.size() >= 4, "Only " + std::to_string(through.size())
-			+ " tiles came down an aperture; the back wall behind an open Window "
-			"and an open Door is more than one quad, so the recursion may not "
-			"have run at all");
-
-		for (auto const& tile : own)
-			require(tile.sheet == "SectorAtlasLayer1", "A tile of the bound front "
-				"Layer carries '" + tile.sheet + "'; Layer 0 binds "
-				"SectorAtlasLayer1, and that includes the frames set into that "
-				"wall, which are Sector artwork too");
-		for (auto const& tile : through)
-			require(tile.sheet == "SectorAtlas", "A Sector reached through an "
-				"aperture carries '" + tile.sheet + "'; it is on Layer 1, which "
-				"binds nothing and follows the World's pick - the front Layer's "
-				"sheet must not bleed into what is seen through an opening");
-		require(distinctSheets(tiles).size() == 2, "The front Layer's sheet and "
-			"the back Layer's sheet are not two identities in one frame: "
-			+ sheetText(tiles));
-		// The through draw really is clipped by the threshold rather than by
-		// the recorder, which is the only thing that says it came down the
-		// recursion instead of being a second pass over the front wall.
-		for (auto const& tile : through)
-			require(!tile.ownClip, "A back-Layer tile was drawn under the "
-				"recorder's own clip, so it did not come down a threshold "
-				"aperture and this frame proves nothing about the recursion");
-		require(sheets.find("SectorAtlas") != sheets.find("SectorAtlasLayer1"),
-			"The two sheets installed for this check are one sheet");
-	}
-
-	// ------------------------------------------------------------------
-	// AC: override beats the World pick and inherit follows it, asserted
-	// directly rather than inferred from one arrangement.
-	//
-	// Each step moves exactly one thing - a binding, or the World's pick -
-	// and both Layers are read after every move, so a rule that followed the
-	// install order rather than the binding cannot hide in any one of them.
-	// ------------------------------------------------------------------
-	void overrideBeatsTheWorldPickAndInheritFollowsIt(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-precedence" };
-		auto const scene = layerSheetScene("corridor");
-		require(sheets.drawnName() == "SectorAtlas", "This check starts from the "
-			"World picking its own sheet, and the draw path is on '"
-			+ sheets.drawnName() + "'");
-
-		// Nothing bound: both Layers follow the World.
-		require(ownSurfaceSheet("both Layers inheriting", scene.world,
-			scene.front, 0) == "SectorAtlas",
-			"An unbound Layer 0 did not draw the World's sector Image set");
-		require(ownSurfaceSheet("both Layers inheriting", scene.world,
-			scene.back, 1) == "SectorAtlas",
-			"An unbound Layer 1 did not draw the World's sector Image set");
-
-		// Bind one Layer: it moves off the World's pick and its neighbour,
-		// which still inherits, does not move with it.
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayer1");
-		require(ownSurfaceSheet("Layer 1 bound at SectorAtlasLayer1", scene.world,
-			scene.back, 1) == "SectorAtlasLayer1",
-			"A bound Layer did not draw its own sheet");
-		require(ownSurfaceSheet("Layer 1 bound at SectorAtlasLayer1", scene.world,
-			scene.front, 0) == "SectorAtlas",
-			"Binding one Layer moved the sheet of a Layer that binds nothing, so "
-			"the binding is not per Layer");
-
-		// Move the World's pick. The inheriting Layer follows it; the
-		// overriding Layer does not.
-		sheets.install("StationAtlas");
-		require(ownSurfaceSheet("the World picking StationAtlas", scene.world,
-			scene.front, 0) == "StationAtlas",
-			"Inherit does not follow the World pick: after the World moved to "
-			"StationAtlas an unbound Layer still drew otherwise");
-		require(ownSurfaceSheet("the World picking StationAtlas", scene.world,
-			scene.back, 1) == "SectorAtlasLayer1",
-			"Override does not beat the World pick: a Layer bound to "
-			"SectorAtlasLayer1 moved off it when the World picked StationAtlas");
-
-		// Clearing the binding puts the Layer back under the World's pick.
-		scene.world->setLayerSectorImageSet(1, std::nullopt);
-		require(ownSurfaceSheet("the binding cleared back to inherit", scene.world,
-			scene.back, 1) == "StationAtlas",
-			"A cleared binding did not return the Layer to the World's pick, so "
-			"the clear is not the inherit state");
-
-		// And an override is the sheet named, not the sheet installed first
-		// or last: binding the Layer at the World's own sheet draws that
-		// sheet, and binding it at a third sheet moves it off the World's
-		// pick again while the World has not moved at all.
-		scene.world->setLayerSectorImageSet(1, "StationAtlas");
-		require(ownSurfaceSheet("Layer 1 bound at the World's own pick", scene.world,
-			scene.back, 1) == "StationAtlas",
-			"A Layer bound at the sheet the World itself picks did not draw it");
-		scene.world->setLayerSectorImageSet(1, "SectorAtlas");
-		require(ownSurfaceSheet("Layer 1 bound at a third sheet", scene.world,
-			scene.back, 1) == "SectorAtlas",
-			"A Layer bound at a sheet other than the World's pick did not follow "
-			"its own binding, so the answer is coming from somewhere other than "
-			"the Layer's Layer Image set");
-		require(sheets.drawnName() == "StationAtlas", "The World's pick moved "
-			"while only a binding was being changed, so the two are not the "
-			"independent facts the feature says they are");
-	}
-
-	// ------------------------------------------------------------------
-	// AC: a binding naming a sheet nothing ever installed in this process
-	// draws the World's sheet.
-	//
-	// This is the raw resolve fallback, and it is what a *recorded* triangle
-	// naming an unresolvable sheet gets where its batch binds its texture
-	// (#1089): a bad artwork choice is something to draw past, not a reason
-	// to stop drawing. It is deliberately not what a broken *authored*
-	// binding gets in the shipped game - the install side puts an empty
-	// sheet under such a name so the Layer paints magenta instead of
-	// quietly wearing the World's picture, which is what
-	// `aBrokenLayerBindingDrawsMagentaAndNotTheWorldsSheet` below covers
-	// (#1096). What this check pins is that a name with no entry at all -
-	// nothing installed it, so nothing could have refused - still draws
-	// rather than throwing through a render pass that has other Layers to
-	// draw.
-	// ------------------------------------------------------------------
-	void aBindingThatNamesNoInstalledSheetDrawsTheWorldsSheet(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-unresolvable" };
-		auto const scene = layerSheetScene();
-		require(sheets.find("SectorAtlasLayer2") == nullptr, "The name this "
-			"check calls unresolvable is installed after all, so the fallback "
-			"below would not be testing a missing sheet");
-
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayer2");
-		auto const drawn = ownSurfaceSheet("Layer 1 bound at a name nothing "
-			"installed", scene.world, scene.back, 1);
-		require(drawn == "SectorAtlas", "A Layer bound at a sheet nothing "
-			"installed drew '" + drawn + "'; it should fall back to the World's "
-			"sheet, which is what every Sector drew before a Layer could bind "
-			"one, rather than drawing nothing or drawing the name it could not "
-			"resolve");
-		require(sheets.find(drawn) == pf::render::sectorSheetRegistry().drawing(),
-			"The fallback sheet is not the sheet the install is drawing, so the "
-			"unresolvable binding landed on a third thing");
-	}
-
-	// ------------------------------------------------------------------
-	// AC (#1096): a Layer whose binding resolved to nothing paints magenta,
-	// and the Layer beside it does not.
-	//
-	// The install is what turns a broken binding into a visible one: an
-	// empty sheet goes in under the name, so the draw resolve stops there
-	// instead of falling through to the sheet the World is drawing. Read
-	// through the real Sector pass rather than off the registry, because
-	// what the author sees is what the draw helpers make of the sheet, not
-	// whether a key exists under a name.
-	//
-	// The front Layer keeps drawing the World's sheet in the same frame, and
-	// keeps its own clip while doing it. That is the half that could go
-	// wrong: an empty sheet arriving beside the drawn one must not take the
-	// drawn role, and must not reach past the Layer that binds it.
-	// ------------------------------------------------------------------
-	void aBrokenLayerBindingDrawsMagentaAndNotTheWorldsSheet(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-magenta" };
-		auto const scene = layerSheetScene();
-		require(sheets.drawnName() == "SectorAtlas", "This check needs the "
-			"World's own sheet on the draw path, and the draw path is on '"
-			+ sheets.drawnName() + "'");
-		auto const before = recordSectorPass(scene.world, scene.front, 0,
+		auto const commands = recordSectorPass(scene.world, scene.front, 0,
 			LayerRenderStyle::Solid);
-		require(magentaCells(before, *scene.front, false) == 0, "The back Layer drew "
-			+ std::to_string(magentaCells(before, *scene.front, false))
-			+ " missing-art magenta triangle(s) with nothing broken, so the count "
-			"taken after the binding would say nothing about it (#1096)");
-
-		pf::render::AtlasInstaller installer;
-		installer.installEmptySectorSheet("SectorAtlasLayerBroken");
-		auto const* broken = pf::render::sectorSheetRegistry().find(
-			"SectorAtlasLayerBroken");
-		require(broken != nullptr, "installing an empty Sector sheet left no "
-			"entry under the name, so a Layer bound to it would still resolve "
-			"past it to the World's sheet (#1096)");
-		require(broken->name == "SectorAtlasLayerBroken", "The sheet resolved "
-			"under the broken name calls itself '" + broken->name + "', so the "
-			"identity a holder reads back is not the key it was installed under");
-		require(broken->installed(), "The empty sheet carries no draw handle, so "
-			"every draw helper answers it the way it answers no sheet at all and "
-			"the Layer draws nothing rather than the missing-art magenta (#1096)");
-		require(broken->tileset.surfaces.empty()
-				&& broken->tileset.overlays.empty()
-				&& broken->tileset.boundaries.empty()
-				&& broken->tileset.width <= 0 && broken->tileset.height <= 0,
-			"The sheet installed as empty carries artwork, so a Layer bound at a "
-			"name that resolved to nothing would draw something instead of the "
-			"missing-art magenta (#1096)");
-		require(sheets.drawnName() == "SectorAtlas", "The empty Sector sheet "
-			"took the drawn role - the draw path is on '" + sheets.drawnName()
-			+ "' - which would repaint every Layer that binds nothing (#1096)");
-
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayerBroken");
-		auto const after = recordSectorPass(scene.world, scene.front, 0,
-			LayerRenderStyle::Solid);
-		auto const tiles = drawnSectorTiles(after, *scene.front);
+		auto const tiles = drawnSectorTiles(commands, *scene.front);
 		require(!underClip(tiles, true).empty(), "The front Sector drew no "
-			"Sector-family tile at all, so this frame holds nothing to compare "
-			"the broken Layer against");
-		for (auto const& tile : underClip(tiles, true))
-			require(tile.sheet == "SectorAtlas", "A tile of the front Layer - "
-				"which binds nothing - carries '" + tile.sheet + "'; the empty "
-				"sheet installed for the Layer behind it reached past its own "
-				"binding into the Layer in front (#1096)");
-		require(underClip(tiles, false).empty(), "The Layer bound at the broken "
-			"name drew " + std::to_string(underClip(tiles, false).size())
-			+ " Sector-family tile(s) ('" + sheetText(underClip(tiles, false))
-			+ "') through the aperture; the sheet installed under that name has no "
-			"tiles, so nothing should have reached the stream as Sector artwork (#1096)");
-		require(magentaCells(after, *scene.front, false) > 0, "The Layer bound at the broken "
-			"name drew no missing-art magenta through the aperture, so the broken "
-			"binding is still invisible to the author (#1096)");
-		require(magentaCells(after, *scene.front, true) == 0, "The front Layer - which binds "
-			"nothing - picked up " + std::to_string(magentaCells(after, *scene.front, true))
-			+ " missing-art magenta triangle(s) from the Layer behind it, so the "
-			"empty sheet reached past its own Layer (#1096)");
-	}
+			"Sector-family tile under its own clip, so this frame holds no "
+			"front Layer to span from");
+		require(!underClip(tiles, false).empty(), "Nothing was drawn under a "
+			"clip a threshold pushed, so this frame holds one Layer and cannot "
+			"show several Layers drawing one sheet; the aperture recursion did "
+			"not run, and a single-Layer fixture would have satisfied what "
+			"follows without proving anything (#1122)");
+		auto const names = distinctSheets(tiles);
+		require(names.size() == 1 && names.front() == drawn, "The Sector "
+			"triangles of one frame carry " + std::to_string(names.size())
+			+ " sheet(s) ('" + sheetText(tiles) + "') where every one of them "
+			"should name the drawn sheet '" + drawn + "'");
 
-	// ------------------------------------------------------------------
-	// AC: the next-Layer wireframe overlay draws no tiles and is unaffected.
-	//
-	// The overlay is a drafting aid, not a second artwork surface: it
-	// outlines the Layer behind and fills nothing. A binding on the Layer it
-	// outlines therefore has nothing to change, and the check says so by
-	// finding no Sector-family triangle at all - while still finding the
-	// outlines, so an empty pass cannot be read as a successful exclusion.
-	// ------------------------------------------------------------------
-	void theWireframeOverlayDrawsNoTiles(smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "layer-sheet-wireframe" };
-		auto const scene = layerSheetScene();
-		scene.world->setLayerSectorImageSet(0, "SectorAtlasLayer1");
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayer1");
-
-		for (uint32_t layer = 0; layer < 2; ++layer)
+		auto const segments = pf::render::buildDrawSegments(commands);
+		std::size_t sectorSegments{};
+		std::size_t trianglesInSectorSegments{};
+		for (auto const& segment : segments)
 		{
-			auto const drawn = layer == 0 ? scene.front : scene.back;
-			auto const tiles = drawnSectorTiles(recordSectorPass(scene.world,
-				drawn, layer, LayerRenderStyle::Wireframe), *drawn);
-			require(tiles.empty(), "The wireframe pass drew "
-				+ std::to_string(tiles.size()) + " Sector-family tile(s) on Layer "
-				+ std::to_string(layer) + ": " + sheetText(tiles) + "; the "
-				"overlay contributes the outline only and never a fill (ADR 0002), "
-				"so a Layer Image set has no tile for it to draw");
+			if (segment.kind != pf::render::DrawSegment::Kind::Triangles)
+				continue;
+			if (segment.texture != WorldDrawList::Texture::SectorAtlas)
+				continue;
+			++sectorSegments;
+			require(segment.sectorSheet == drawn, "A run of Sector triangles "
+				"was recorded naming '" + segment.sectorSheet + "' while the "
+				"registry draws '" + drawn + "'; every Sector on every Layer "
+				"draws the drawn sheet, so that run resolved to something "
+				"other than what the install has standing (#1122)");
+			require(registry.find(segment.sectorSheet) == registry.drawing(),
+				"The sheet name '" + segment.sectorSheet + "' on a Sector "
+				"segment does not resolve to the sheet the draw path draws, so "
+				"the batch built from that segment would bind pixels other than "
+				"the ones on screen");
+			trianglesInSectorSegments += segment.triangles.size();
 		}
-
-		// The overlay still outlined. Without this the check above would pass
-		// on a pass that drew nothing at all.
-		WorldDrawList overlay{ wideClip() };
-		{
-			RenderWorldScope scope(scene.world);
-			renderSectors(scene.world, 1, LayerRenderStyle::Wireframe, &overlay);
-		}
-		std::size_t lines{};
-		for (auto const& command : overlay.commands())
-			if (std::holds_alternative<WorldDrawList::Line>(command)) ++lines;
-		require(lines > 0, "The wireframe overlay emitted no lines at all, so "
-			"'it drew no tiles' would be a statement about an empty pass");
-		require(drawnSectorTiles(overlay, *scene.front).empty(), "The whole-Layer wireframe "
-			"overlay drew Sector-family tiles over a bound Layer");
-	}
-
-	// ------------------------------------------------------------------
-	// AC: the LocationPlan canvas keeps the World's sector sheet.
-	//
-	// The plan is a World-level tool: it draws a Location's furniture grid
-	// from the Furniture atlas and never a Sector surface, so a Layer binding
-	// has no route into it. Asserted as the absence of any Sector-family
-	// triangle in the plan's own stream, with the plan still having drawn
-	// its grid so the absence is the rule and not an empty render.
-	// ------------------------------------------------------------------
-	void theLocationPlanCanvasKeepsTheWorldsSectorSheet(
-		smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		InstalledSectorSheets sheets{ context, "location-plan-sheet" };
-		auto const scene = layerSheetScene();
-		// Both Layers bound, so a Sector sheet reaching the plan could only
-		// have come from a Layer binding rather than from the World.
-		scene.world->setLayerSectorImageSet(0, "SectorAtlasLayer1");
-		scene.world->setLayerSectorImageSet(1, "SectorAtlasLayer1");
-
-		WorldDrawList plan{ wideClip() };
-		{
-			RenderWorldScope scope(scene.world);
-			renderLocationPlanGrid(plan, *scene.front, { 0.0f, 0.0f },
-				{ 800.0f, 400.0f }, 5, scene.world.get(), 0);
-		}
-		require(plan.commands().size() > 10, "The LocationPlan grid drew "
-			+ std::to_string(plan.commands().size()) + " commands; it draws a "
-			"frame, a background and a row of depth labels, so nothing drawing "
-			"at all would make the check below vacuous");
-		auto const tiles = drawnSectorTiles(plan, *scene.front);
-		require(tiles.empty(), "The LocationPlan canvas emitted "
-			+ std::to_string(tiles.size()) + " Sector-family tile(s) ('"
-			+ sheetText(tiles) + "') while Layers were bound; the plan is a "
-			"World-level tool and keeps the World's sector sheet, which means it "
-			"draws no per-Layer Sector artwork at all");
-		require(sheets.drawnName() == "SectorAtlas", "The World's own sheet "
-			"moved while only Layer bindings were being changed");
+		require(sectorSegments >= 2, "The frame produced "
+			+ std::to_string(sectorSegments) + " Sector triangle segment(s). "
+			"Tiles under the Sector's own clip cannot share a segment with "
+			"tiles under a clip a threshold pushed, so fewer than two means "
+			"nothing behind the front wall drew a Sector surface and the frame "
+			"is one Layer after all (#1122)");
+		require(trianglesInSectorSegments == tiles.size(), "The recorded stream "
+			"holds " + std::to_string(tiles.size()) + " Sector-family "
+			"triangle(s) and only " + std::to_string(trianglesInSectorSegments)
+			+ " of them landed in a Sector-family segment, so some Sector "
+			"triangle was never looked at above and the assertion does not "
+			"cover the whole frame");
 	}
 
 	// ------------------------------------------------------------------
@@ -3841,20 +3467,8 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<twoSheetsInOneStreamBecomeTwoBatches> });
 	checks.push_back({ "atlasInstall/eachSheetKeepsItsOwnBatchWhenTheOrderMoves",
 		isolated<eachSheetKeepsItsOwnBatchWhenTheOrderMoves> });
-	checks.push_back({ "layerImageSet/aBoundLayerAndAnInheritingLayerDrawDifferentSheetsInOneFrame",
-		isolated<aBoundLayerAndAnInheritingLayerDrawDifferentSheetsInOneFrame> });
-	checks.push_back({ "layerImageSet/aBackSectorThroughAnApertureNeverWearsTheFrontLayersSheet",
-		isolated<aBackSectorThroughAnApertureNeverWearsTheFrontLayersSheet> });
-	checks.push_back({ "layerImageSet/overrideBeatsTheWorldPickAndInheritFollowsIt",
-		isolated<overrideBeatsTheWorldPickAndInheritFollowsIt> });
-	checks.push_back({ "layerImageSet/aBindingThatNamesNoInstalledSheetDrawsTheWorldsSheet",
-		isolated<aBindingThatNamesNoInstalledSheetDrawsTheWorldsSheet> });
-	checks.push_back({ "layerImageSet/aBrokenLayerBindingDrawsMagentaAndNotTheWorldsSheet",
-		isolated<aBrokenLayerBindingDrawsMagentaAndNotTheWorldsSheet> });
-	checks.push_back({ "layerImageSet/theWireframeOverlayDrawsNoTiles",
-		isolated<theWireframeOverlayDrawsNoTiles> });
-	checks.push_back({ "layerImageSet/theLocationPlanCanvasKeepsTheWorldsSectorSheet",
-		isolated<theLocationPlanCanvasKeepsTheWorldsSectorSheet> });
+	checks.push_back({ "atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet",
+		isolated<everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet> });
 	checks.push_back({ "artworkReload/aChangedSecondSheetIsPickedUp",
 		isolated<reloadPicksUpAChangedSecondSheet> });
 	checks.push_back({ "artworkReload/theAtlasSetRegistryIsReparsed",

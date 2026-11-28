@@ -275,13 +275,7 @@ set(names
     atlasInstall/aSectorTriangleCarriesTheSheetItWasDrawnFrom
     atlasInstall/twoSheetsInOneStreamBecomeTwoBatches
     atlasInstall/eachSheetKeepsItsOwnBatchWhenTheOrderMoves
-    layerImageSet/aBoundLayerAndAnInheritingLayerDrawDifferentSheetsInOneFrame
-    layerImageSet/aBackSectorThroughAnApertureNeverWearsTheFrontLayersSheet
-    layerImageSet/overrideBeatsTheWorldPickAndInheritFollowsIt
-    layerImageSet/aBindingThatNamesNoInstalledSheetDrawsTheWorldsSheet
-    layerImageSet/aBrokenLayerBindingDrawsMagentaAndNotTheWorldsSheet
-    layerImageSet/theWireframeOverlayDrawsNoTiles
-    layerImageSet/theLocationPlanCanvasKeepsTheWorldsSectorSheet
+    atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet
     artworkReload/aChangedSecondSheetIsPickedUp
     artworkReload/theAtlasSetRegistryIsReparsed
     artworkReload/everyFailedSheetIsNamedAndTheOthersKeepServing
