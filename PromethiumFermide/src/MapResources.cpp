@@ -1,4 +1,3 @@
-#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,9 +21,8 @@ struct AtlasRequest {
   // object renderer draws a World's Doors, Windows, Lifts and Shuttles at
   // the extents that set declares, so a World with no usable Objects atlas
   // is a World that cannot be drawn at all. Every other sheet - the
-  // World's own Sector sheet and each Layer's override - is recoverable:
-  // the canvas paints magenta where the art should be and the game plays
-  // on.
+  // World's Sector, Agent and Furniture atlases - is recoverable: the
+  // canvas paints magenta where the art should be and the game plays on.
   bool mandatory{false};
 };
 
@@ -76,8 +74,8 @@ void MapResources::reportUnusable(std::string const& name,
                                  std::string const& reason) const {
   // A sheet the game could not take up paints magenta where its art should
   // be: visible, but silent about why. The four World-wide slots get a
-  // report from the render pass every frame; a Layer's binding has no such
-  // pass behind it, so this is the only place a refused Layer sheet says
+  // report from the render pass every frame; the load step runs before any
+  // frame exists, so this is where a sheet that never came up at all says
   // what went wrong. A recovery nobody is told about is indistinguishable
   // from a sheet that was never asked for.
   if (mLogger) mLogger->error("Atlas '" + name + "' " + reason);
@@ -97,17 +95,15 @@ void MapResources::loadAtlases() {
 
   // Every sheet this World draws from, in the order they are taken up.
   //
-  // The Sector family leads with the World's own sheet and follows with
-  // each Layer's override, so the reverse walk in unload() puts the
-  // World's sheet down last. A Layer with no binding of its own inherits
-  // the World's sheet, so it asks for nothing; a binding is a name, and an
-  // empty name is a binding to nothing rather than an inheritance.
+  // The four World-wide atlas selections are the whole list. Every Layer
+  // draws the World's own Sector sheet, so the walk asks the World for
+  // nothing per Layer and there is no Layer override to put ahead of the
+  // viewport atlases (#1121).
   //
-  // A name is asked for once however many places name it. Two Layers bound
-  // to one sheet is one acquisition, not two, and a name that is also a
-  // World-wide slot is held under the stricter of the two rules: the
-  // Objects atlas does not stop being mandatory because a Layer happened
-  // to name it first.
+  // A name is asked for once however many places name it, and a name that
+  // is also a World-wide slot is held under the stricter of the two rules:
+  // the Objects atlas does not stop being mandatory because something
+  // named it first.
   std::vector<AtlasRequest> requests;
   auto const ask = [&requests](std::string const& name, bool mandatory) {
     for (auto& existing : requests) {
@@ -119,10 +115,6 @@ void MapResources::loadAtlases() {
   };
 
   ask(world.sectorImageSetResourceName(), false);
-  for (std::uint32_t layer = 0; layer < world.getLayerCount(); ++layer) {
-    auto const& binding = world.layerSectorImageSet(layer);
-    if (binding) ask(*binding, false);
-  }
   ask(world.objectImageSetResourceName(), true);
   ask(world.agentImageSetResourceName(), false);
   ask(world.furnitureImageSetResourceName(), false);
