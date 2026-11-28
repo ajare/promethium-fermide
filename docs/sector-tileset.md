@@ -137,15 +137,18 @@ vanishing.
 
 `resources/textures/sectors-new.tileset.yaml` is the version 2 authored tileset
 behind `SectorAtlas`: ten full-cell Infrastructure tiles on the 128x320 grid
-at 1280x1280, one for each of the ten surface-bearing Sector types - `room`,
+at 1920x1920, one for each of the ten surface-bearing Sector types - `room`,
 `corridor`, `ladder`, `lift`, `shuttle`, `stairwell`, `staircase`, `airlock`,
 `chamber` and `dumbwaiter`. Every tile is drawn at one full World cell with no
 render offset, because the repeat is per World cell; the loader refuses a surface
 drawn at any other size or offset off its cell's anchor.
 
-The ten base tiles sit in a single row across the top of the sheet - columns 0 to
-9 of row 0 - rather than in the 5x2 block they filled at 640x640. They were moved
-there to make room for what now hangs beneath them.
+Each family occupies a **lane** of four cells running right from its base, and
+the twelve lanes sit two to a row down the left of the sheet. The lane replaced
+a column: the bases used to sit in a single row across the top with their
+families descending beneath them. Running the families sideways puts each
+family on one line, the way the type list is read - see *How the sheet is
+packed* below.
 
 ### Variant families
 
@@ -153,7 +156,7 @@ Each base sprite declares how many variants its type has:
 
 ```yaml
   corridor:
-    cell: [1, 0]
+    cell: [4, 0]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
@@ -161,16 +164,16 @@ Each base sprite declares how many variants its type has:
 ```
 
 That one number is the whole of what is authored about a family. The loader
-expands it into `-V1` .. `-VN`, each in the base's own column one row below the
-tile above it, and each inheriting the base's content rectangle, render offset,
+expands it into `-V1` .. `-VN`, each in the base's own row one column to its
+right, and each inheriting the base's content rectangle, render offset,
 drawn size:
 
 | Tile | Cell | Region |
 | --- | --- | --- |
-| `corridor` | `[1, 0]` | `x 128, y 0` |
-| `corridor-V1` | `[1, 1]` | `x 128, y 320` |
-| `corridor-V2` | `[1, 2]` | `x 128, y 640` |
-| `corridor-V3` | `[1, 3]` | `x 128, y 960` |
+| `corridor` | `[4, 0]` | `x 512, y 0` |
+| `corridor-V1` | `[5, 0]` | `x 640, y 0` |
+| `corridor-V2` | `[6, 0]` | `x 768, y 0` |
+| `corridor-V3` | `[7, 0]` | `x 896, y 0` |
 
 The name and the cell both come from the rule rather than from the file, so they
 cannot be written into disagreement with each other, and a variant cannot be given
@@ -180,15 +183,15 @@ than a role suffix because it is the one prefix clear of the `-L0`, `-M0` and
 
 What the format refuses, at load:
 
-- **A family that runs past the bottom of the declared sheet.** `-Vn` sits at
-  `baseRow + n`, so a count reaching past the last row describes a tile no cell
-  exists for. A sheet that quietly stopped short of what was asked is worse than
-  one that says so: the author would ship believing there were four.
-- **`variants` written on the file.** The key means "a family descends from this
-  sprite". Set-wide it would read as a count with no base to descend from, so it
+- **A family that runs past the right edge of the declared sheet.** `-Vn` sits at
+  `baseColumn + n`, so a count reaching past the last column describes a tile no
+  cell exists for. A sheet that quietly stopped short of what was asked is worse
+  than one that says so: the author would ship believing there were four.
+- **`variants` written on the file.** The key means "a family runs out from this
+  sprite". Set-wide it would read as a count with no base to run out from, so it
   is refused rather than given a meaning nobody wrote.
 - **`variants` in the version 1 format.** Its surfaces are bare rectangles with
-  no cell to descend from, so the key there is a family nothing could derive.
+  no cell to run out from, so the key there is a family nothing could derive.
 - **A `-Vn` name authored beside its own family.** That name is the derivation's
   to give. A hand-authored `corridor-V1` would collide with the derived tile, and
   which of the two won would come down to map order.
@@ -549,7 +552,7 @@ They are authored in a sibling `overlays` map rather than among the
 ```yaml
 overlays:
   doorframe-1r-L0:
-    cell: [10, 0]
+    cell: [8, 0]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -560,9 +563,10 @@ The name is `doorframe-<width><height>-<role>`: the width is 1 or 2
 cells, the height is `r`egular or `t`all, and the role is `L0` for the
 opening's left cell and `R0` for its right. A 1-wide opening has only an
 `L0`. Six tiles in all, in the three columns to the right of the surface
-strip - columns 12, 13 and 14. The windowframe block stands in the four
-columns after that, which is why the sheet is 2432 x 1280 rather than the
-1664 x 1600 the framed walls used to need.
+lanes - columns 8, 9 and 10 - with the regular row of them on top and the
+tall row beneath. The windowframe block stands in the four columns and
+four rows below that, which is why the sheet is 1920 x 1920 rather than
+the 1664 x 1600 the framed walls used to need.
 
 The wall is not in the name, because the wall is not in the artwork. A
 frame that *replaced* the wall's tile had to carry the wall's look, and
@@ -864,12 +868,12 @@ The windowframe block is four columns by four rows, and the grid *is* the
 legend: an artist reads the role off where a tile sits rather than
 decoding a numbering. It is filled right out, and it closes here.
 
-| | col 15 `S` | col 16 `L` | col 17 `M` | col 18 `R` |
+| | col 8 `S` | col 9 `L` | col 10 `M` | col 11 `R` |
 | --- | --- | --- | --- | --- |
-| row 0 `S` | `SS` - inset on both edges, band above and below | `SL` - left jamb, hole to the right edge | `SM` - hole the full cell width, band above and below | `SR` - hole from the left edge, right jamb |
-| row 1 `T` | `TS` - head and both jambs | `TL` - head and left jamb, joined at the corner | `TM` - head only, full cell width | `TR` - head and right jamb, joined at the corner |
-| row 2 `M` | `MS` - jambs only, full cell height | `ML` - left jamb only, full cell height | *all glass - asks for no tile at all* | `MR` - right jamb only, full cell height |
-| row 3 `B` | `BS` - sill and both jambs | `BL` - sill and left jamb, joined at the corner | `BM` - sill only, full cell width | `BR` - sill and right jamb, joined at the corner |
+| row 2 `S` | `SS` - inset on both edges, band above and below | `SL` - left jamb, hole to the right edge | `SM` - hole the full cell width, band above and below | `SR` - hole from the left edge, right jamb |
+| row 3 `T` | `TS` - head and both jambs | `TL` - head and left jamb, joined at the corner | `TM` - head only, full cell width | `TR` - head and right jamb, joined at the corner |
+| row 4 `M` | `MS` - jambs only, full cell height | `ML` - left jamb only, full cell height | *all glass - asks for no tile at all* | `MR` - right jamb only, full cell height |
+| row 5 `B` | `BS` - sill and both jambs | `BL` - sill and left jamb, joined at the corner | `BM` - sill only, full cell width | `BR` - sill and right jamb, joined at the corner |
 
 Fifteen tiles. Sixteen cells in the grid less the all-middle one, which
 has no tile because there is nothing to draw there.
@@ -903,10 +907,12 @@ plus `TS`; doing both turns the corners into `BL`, `BR`, `TL` and `TR`
 and leaves the interior cells between them asking for the edge roles or
 for nothing. Nothing new appears.
 
-This is why the sheet is **2432 x 1280** - nineteen columns by four rows
-- rather than the 1920 x 1280 it was: twelve surface columns, three for
-the doorframe, and four fresh ones for the windowframe block to stand its
-`S`/`L`/`M`/`R` in.
+This is why the sheet is **1920 x 1920** - fifteen columns by six rows -
+rather than the 2432 x 1280 it was: eight surface columns holding four
+lanes apiece, three columns for the doorframe block and four for the
+windowframe block beside and below them. A 128x320 cell is two and a half
+times as tall as it is wide, so a square sheet is one with two and a half
+times as many columns as rows.
 
 ### The horizontal roles: one opening, not two
 
@@ -1248,7 +1254,7 @@ caller can ask what was declared rather than infer it from what happened to be
 present.
 
 The `-Vn` name reservation is a separate parameter (`reserveVariantNames`),
-because `Refused` answers only "does this map grow a family column" and says
+because `Refused` answers only "does this map grow a family lane" and says
 nothing about who owns the name shape. Reading one flag as both answers left the
 reservation switched off wherever the derivation was switched off, so the sector
 overlays - which derive nothing, in a file whose other map derives everything -

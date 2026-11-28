@@ -57,16 +57,17 @@
 #
 # ## Variant families
 #
-# Each base sprite declares `variants: N`, and the family beneath it is
-# derived rather than authored. Variant *n* is named `<base>-Vn` and sits in
-# the base's own column one row below the tile above it, so `-V1` is
-# directly beneath the base and `-VN` is N rows down. It inherits the base's
-# content rectangle, render offset and drawn size: adding a
+# Each base sprite declares `variants: N`, and the family beside it is
+# derived rather than authored. Variant *n* is named `<base>-Vn` and sits
+# in the base's own row one column to its right, so `-V1` stands directly
+# beside the base and `-VN` N columns across. A family reads left to
+# right: `[corridor, corridor-V1, corridor-V2, corridor-V3]`. It inherits
+# the base's content rectangle, render offset and drawn size: adding a
 # variant is a picture decision and never a re-declaration of geometry.
 #
-#     corridor:            # cell [1, 0]
-#       variants: 3        # -> corridor-V1 [1, 1], corridor-V2 [1, 2],
-#                        #    corridor-V3 [1, 3]
+#     corridor:            # cell [4, 0]
+#       variants: 3        # -> corridor-V1 [5, 0], corridor-V2 [6, 0],
+#                        #    corridor-V3 [7, 0]
 #
 # The base keeps its bare name and stays variant 0, so every tile name that
 # existed before variants still means what it meant. The `-V` prefix keeps
@@ -79,30 +80,41 @@
 # under a family has no layout to live in. The object-shaped atlases take
 # the key on the same terms since #1053: the derivation is one shared rule
 # the two formats read through the same grid loader, not one copy apiece.
-# What still refuses it is the version 1 formats, each for the reason its
-# own shape gives - the sector's v1 surfaces are bare rectangles with no
-# cell to descend from, and the object's v1 tiles author no render
-# semantics for a variant to inherit.
+# The rule is one rule; which way its step runs is a fact about the sheet,
+# and this one runs across. What still refuses the key outright is the
+# version 1 formats, each for the reason its own shape gives - the
+# sector's v1 surfaces are bare rectangles with no cell to step from, and
+# the object's v1 tiles author no render semantics for a variant to
+# inherit.
 #
-# A count that would run past the bottom of the declared sheet is refused at
-# load. A column that walks off the sheet is a miscount, and drawing nothing
-# for it is a silent failure where a refusal is a loud one.
+# A count that would run past the right edge of the declared sheet is
+# refused at load. A family that walks off the sheet is a miscount, and
+# drawing nothing for it is a silent failure where a refusal is a loud one.
 #
-# Authored at three variants for the ten wall types that have them, the
-# twelve base tiles sit as a single 12 x 1 strip across the top - the type
-# list reading in one pass
-# instead of wrapping mid-list as the old 5 x 2 grid did - with three
-# variant rows descending beneath each of the ten that declare a family.
-# The Background and the Facade stand at the end of the strip with no
-# variant rows of their own. The doorframe block (#1054,
-# #1073) and the windowframe block (#1075) stand to the right of that
-# strip, so the sheet is 2432 x 1280: nineteen columns of the same 128 x
-# 320 grid, the last seven of them overlays. Four rows deep - the base
-# strip and its three variant rows - because neither frame needs a row per
-# wall: six doorframes, two rows in the three doorframe columns, and the
-# two cells below them stay empty, and the windowframes take the four
-# fresh columns as the role grid itself, filled right out to its fifteen
-# tiles, described below.
+# ## How the sheet is packed
+#
+# Each family owns a lane of four cells running right from its base, and
+# the twelve lanes sit two to a row down the left of the sheet. The
+# doorframe block (#1054, #1073) and the windowframe block (#1075) stand
+# to their right. The sheet is 1920 x 1920: fifteen columns of the same
+# 128 x 320 grid, six rows deep.
+#
+#     cols  0- 7   rows 0-5   the twelve surface lanes, two per row
+#     cols  8-10   rows 0-1   the doorframe block
+#     cols  8-11   rows 2-5   the windowframe block
+#     cols 11-14   rows 0-1   padding
+#     cols 12-14   rows 2-5   padding
+#
+# The Background and the Facade declare no family, and their lanes are
+# four cells wide all the same; the three cells to the right of each are
+# padding, reserved and empty. The doorframe block is three columns wide
+# and the windowframe block four, which is why the padding down the right
+# is four columns beside the doorframes and three beside the windowframes.
+#
+# Neither frame needs a row per wall: the six doorframes fill their two
+# rows right out, and the windowframes take their four columns as the role
+# grid itself, filled right out to its fifteen tiles, both described
+# below.
 #
 # ## Windowframe overlays
 #
@@ -275,13 +287,14 @@
 # draws on screen.
 version: 2
 image: sectors-new.png
-size: [2432, 1280]
+size: [1920, 1920]
 tile_size: [128, 320]
 sprites:
-  # One row across the top: the two Locations, the three vertical transits,
-  # the two stair types, the three enclosed transits, then the two flat
-  # surfaces. Each owns the column beneath it, and each of the first ten
-  # declares the same three variants.
+  # Two lanes to a row, six rows down: the two Locations, the three
+  # vertical transits, the two stair types, the three enclosed transits,
+  # then the two flat surfaces. Each owns the four cells of its lane, and
+  # each of the first ten declares the same three variants, which derive
+  # into the three cells to its right.
   room:
     cell: [0, 0]
     variants: 3
@@ -289,126 +302,132 @@ sprites:
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   corridor:
-    cell: [1, 0]
-    variants: 3
-    content: [0, 0, 128, 320]
-    offset: [0.0, 0.0]
-    drawn_size: [1.0, 1.0]
-  ladder:
-    cell: [2, 0]
-    variants: 3
-    content: [0, 0, 128, 320]
-    offset: [0.0, 0.0]
-    drawn_size: [1.0, 1.0]
-  lift:
-    cell: [3, 0]
-    variants: 3
-    content: [0, 0, 128, 320]
-    offset: [0.0, 0.0]
-    drawn_size: [1.0, 1.0]
-  shuttle:
     cell: [4, 0]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
+  ladder:
+    cell: [0, 1]
+    variants: 3
+    content: [0, 0, 128, 320]
+    offset: [0.0, 0.0]
+    drawn_size: [1.0, 1.0]
+  lift:
+    cell: [4, 1]
+    variants: 3
+    content: [0, 0, 128, 320]
+    offset: [0.0, 0.0]
+    drawn_size: [1.0, 1.0]
+  shuttle:
+    cell: [0, 2]
+    variants: 3
+    content: [0, 0, 128, 320]
+    offset: [0.0, 0.0]
+    drawn_size: [1.0, 1.0]
   stairwell:
-    cell: [5, 0]
+    cell: [4, 2]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   staircase:
-    cell: [6, 0]
+    cell: [0, 3]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   airlock:
-    cell: [7, 0]
+    cell: [4, 3]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   chamber:
-    cell: [8, 0]
+    cell: [0, 4]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   dumbwaiter:
-    cell: [9, 0]
+    cell: [4, 4]
     variants: 3
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
-  # The two flat surfaces. They declare no `variants`: one picture each,
-  # and no second one for an author to pick. Their cells are the whole of
-  # what a Background and a Facade look like - the renderer adds no colour
-  # of its own to either.
+  # The two flat surfaces, sharing the last row of lanes. They declare no
+  # `variants`: one picture each, and no second one for an author to pick.
+  # Their cells are the whole of what a Background and a Facade look like -
+  # the renderer adds no colour of its own to either. The three cells to
+  # the right of each are padding: the lane is four cells wide like every
+  # other lane, and those three are reserved and left empty rather than
+  # given a picture nobody asked to pick.
   background:
-    cell: [10, 0]
+    cell: [0, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
   facade:
-    cell: [11, 0]
+    cell: [4, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
 
 overlays:
   # The six frames, in the three columns to the right of the surface
-  # strip: the regular row of them on top, the tall row beneath. Each
+  # lanes and the two rows at the top of the sheet: the regular row of
+  # them on top, the tall row beneath. Their relative positions are the
+  # ones they have always had - width across, height class down - only the
+  # block has moved. Each
   # `hole` is the aperture it frames, rounded down into whole pixels of
   # the 128 x 320 cell and measured from that cell's top-left; the
   # aperture in World units is written beside each one. A frame declares
   # no `variants`: it is derived from the opening it frames and there is
   # no second picture of it to pick.
   doorframe-1r-L0:
-    cell: [12, 0]
+    cell: [8, 0]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # u[0.1,0.9] v[0,0.5] - a 0.8 x 0.5 aperture.
     hole: [13, 160, 102, 160]
   doorframe-2r-L0:
-    cell: [13, 0]
+    cell: [9, 0]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # The left cell of a 1.8 x 0.5 aperture: u[0.1,1.0].
     hole: [13, 160, 115, 160]
   doorframe-2r-R0:
-    cell: [14, 0]
+    cell: [10, 0]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # The right cell of a 1.8 x 0.5 aperture: u[0.0,0.9].
     hole: [0, 160, 115, 160]
   doorframe-1t-L0:
-    cell: [12, 1]
+    cell: [8, 1]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # u[0.1,0.9] v[0,0.9] - a 0.8 x 0.9 aperture.
     hole: [13, 32, 102, 288]
   doorframe-2t-L0:
-    cell: [13, 1]
+    cell: [9, 1]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # The left cell of a 1.8 x 0.9 aperture: u[0.1,1.0].
     hole: [13, 32, 115, 288]
   doorframe-2t-R0:
-    cell: [14, 1]
+    cell: [10, 1]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
     # The right cell of a 1.8 x 0.9 aperture: u[0.0,0.9].
     hole: [0, 32, 115, 288]
 
-  # The windowframe block, in the four fresh columns to the right of the
+  # The windowframe block, in the four columns and four rows beneath the
   # doorframes, laid out as the role grid itself: columns left to right
   # are the horizontal role `S L M R`, rows top to bottom are
   # single-level, top cell, middle cell, bottom cell. A tile's place in
@@ -417,10 +436,11 @@ overlays:
   # fifteen tiles, every cell of every span answered by its position, and
   # the one cell left empty is the all-middle cell, where no tile is asked
   # for because the middle of a big opening is all glass with no moulding
-  # on it.
+  # on it. The block keeps that shape whole; where it sits on the sheet is
+  # the packing's business and moves nothing inside it.
   windowframe-SS:
     # The block's single-column, single-level cell: the 1x1 Window.
-    cell: [15, 0]
+    cell: [8, 2]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -433,7 +453,7 @@ overlays:
     # cell carries the glass from its own inset to its own right edge - no
     # moulding on the seam side, which is what stops a 2-wide window
     # reading as two windows.
-    cell: [16, 0]
+    cell: [9, 2]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -445,7 +465,7 @@ overlays:
     # 3-wide single-level Window. Nothing is inset here - the span's glass
     # runs straight through - so the hole is the full width of the cell
     # and there is no vertical moulding in the middle at all.
-    cell: [17, 0]
+    cell: [10, 2]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -456,7 +476,7 @@ overlays:
     # The block's right-column, single-level cell: the right cell of a
     # wide single-level Window. The mirror of `windowframe-SL`: the glass
     # runs from this cell's own left edge to the span's inset at its right.
-    cell: [18, 0]
+    cell: [11, 2]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -469,7 +489,7 @@ overlays:
     # ends, so this cell carries the glass from its own bottom edge up to
     # 0.5 of a level above that floor line - the head moulding sits over
     # the glass above that and nothing is inset at the seam below.
-    cell: [15, 1]
+    cell: [8, 3]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -486,7 +506,7 @@ overlays:
     # inset vertically inside it - the glass runs straight through - so
     # the hole is the whole height of the cell and there is no head and no
     # sill across the middle of the window, only jambs down the sides.
-    cell: [15, 2]
+    cell: [8, 4]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -500,7 +520,7 @@ overlays:
     # and that 0.2 is the sill, so the hole stops there rather than
     # running down to the floor, and carries on up to this cell's own top
     # edge so it joins the cell above into one aperture.
-    cell: [15, 3]
+    cell: [8, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -523,7 +543,7 @@ overlays:
     # the head runs across its top, and they meet at this cell's top-left;
     # the hole runs to the cell's right edge and its bottom edge, because
     # the glass carries on past both into the cells beyond.
-    cell: [16, 1]
+    cell: [9, 3]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -537,7 +557,7 @@ overlays:
     # column, so the hole is the full width of the cell and the head is
     # the only moulding - a head running straight across the top of the
     # opening with jambs somewhere else.
-    cell: [17, 1]
+    cell: [10, 3]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -547,7 +567,7 @@ overlays:
   windowframe-TR:
     # The block's right-column, top cell: the top-right corner, the
     # mirror of `windowframe-TL` across the vertical axis.
-    cell: [18, 1]
+    cell: [11, 3]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -561,7 +581,7 @@ overlays:
     # end. Jamb only - the sill and the head belong to the ends of the
     # span and are not here - so the hole runs the whole height of the
     # cell and is inset 0.1 at the left.
-    cell: [16, 2]
+    cell: [9, 4]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -571,7 +591,7 @@ overlays:
   windowframe-MR:
     # The block's right-column, middle cell: the mirror of
     # `windowframe-ML`. Jamb only, running the whole cell height.
-    cell: [18, 2]
+    cell: [11, 4]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -584,7 +604,7 @@ overlays:
     # the cell's floor line, which is the sill, and 0.1 in from the cell's
     # left edge, which is the jamb, and runs to the seam on both other
     # sides so the aperture joins the cells above and to the right.
-    cell: [16, 3]
+    cell: [9, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -596,7 +616,7 @@ overlays:
     # span with no jamb in it. The hole is the full width of the cell and
     # stops 0.2 above the floor line, so the sill runs straight across the
     # bottom of the opening with the jambs somewhere else.
-    cell: [17, 3]
+    cell: [10, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]
@@ -606,7 +626,7 @@ overlays:
   windowframe-BR:
     # The block's right-column, bottom cell: the bottom-right corner, the
     # mirror of `windowframe-BL` across the vertical axis.
-    cell: [18, 3]
+    cell: [11, 5]
     content: [0, 0, 128, 320]
     offset: [0.0, 0.0]
     drawn_size: [1.0, 1.0]

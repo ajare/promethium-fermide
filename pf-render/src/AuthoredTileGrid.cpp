@@ -33,21 +33,29 @@ pf::render::Vec2 requirePair(YAML::Node const& node, std::string const& tile,
 // Reads the `variants` key one base sprite declares. That count is the whole
 // of the author's statement about a family - the derived tiles' names and
 // cells come from it - so all the grid has to establish is that the key was
-// allowed here, that it says a whole number, and that the column it
-// describes has room to stand on the declared sheet. Once the count is
-// settled the grid derives the family itself, so every format that takes the
+// allowed here, that it says a whole number, and that the lane it describes
+// has room to stand on the declared sheet. Once the count is settled the
+// grid derives the family itself, so every format that takes the
 // capability gets the same rule rather than one copy per loader (#1038,
 // #1053).
+//
+// `lane` is where the base sits along the family axis and `lanes` is how
+// many the sheet has in that direction: the row and the row count when the
+// family runs down, the column and the column count when it runs across.
+// The overreach is the same refusal either way and says which edge it runs
+// off, because "past the bottom" is a useless diagnosis for a family that
+// walked off the right-hand side of the sheet.
 std::optional<int> readVariantCount(YAML::Node const& sprite,
     std::string const& name, std::string const& tileNoun,
-    AuthoredVariantFamilies variantFamilies, int row, int rows)
+    AuthoredVariantFamilies variantFamilies, int lane, int lanes,
+    AuthoredVariantAxis variantAxis)
 {
     auto const declared = sprite["variants"];
     if (!declared.IsDefined()) return std::nullopt;
     if (variantFamilies == AuthoredVariantFamilies::Refused)
         throw std::runtime_error(tileNoun + " '" + name + "' declares `variants`, "
             "which this format does not derive; the key belongs on a base "
-            "sprite of a format that lays out the family column beneath it");
+            "sprite of a format that lays out the family lane from it");
     int count{};
     try { count = declared.as<int>(); }
     catch (YAML::Exception const&)
@@ -58,26 +66,36 @@ std::optional<int> readVariantCount(YAML::Node const& sprite,
     if (count < 0)
         throw std::runtime_error(tileNoun + " '" + name + "' variants must not be "
             "negative");
-    // The family descends from the row the base was authored on, so its last
-    // variant sits at `row + count`. A count reaching past the last row of
-    // the declared sheet describes a tile no cell exists for, and a sheet
-    // that quietly stops short of what was asked is the silent failure a
-    // refusal is here to avoid.
-    if (row + count >= rows)
+    // The family runs from the lane the base was authored on, so its last
+    // variant sits at `lane + count`. A count reaching past the last lane
+    // of the declared sheet describes a tile no cell exists for, and a
+    // sheet that quietly stops short of what was asked is the silent
+    // failure a refusal is here to avoid.
+    if (lane + count >= lanes)
+    {
+        auto const off = variantAxis == AuthoredVariantAxis::Across
+            ? "right edge" : "bottom";
+        auto const where = variantAxis == AuthoredVariantAxis::Across
+            ? "column" : "row";
         throw std::runtime_error(tileNoun + " '" + name + "' declares "
-            + std::to_string(count) + " variants, which would run past the bottom "
-            "of the declared sheet: the base sits at row " + std::to_string(row)
-            + " of " + std::to_string(rows));
+            + std::to_string(count) + " variants, which would run past the "
+            + off + " of the declared sheet: the base sits at " + where
+            + " " + std::to_string(lane) + " of " + std::to_string(lanes));
+    }
     return count;
 }
 
-// One base sprite that declared a family, kept with the row it was authored
-// on so the derivation does not have to recover that row from a region that
-// has already had its content offset folded into it.
+// One base sprite that declared a family, kept with the lane it was authored
+// on so the derivation does not have to recover that lane from a region
+// that has already had its content offset folded into it.
 struct DeclaredFamily
 {
     std::string name;
-    int row{};
+    // The step's axis, carried with the family so the derivation does not
+    // have to be told twice and cannot be told differently from what the
+    // bounds check was answered against.
+    AuthoredVariantAxis axis{};
+    int lane{};
     int count{};
 };
 
@@ -97,10 +115,10 @@ bool isDerivedVariantName(std::string const& name)
     return true;
 }
 
-// Expands one declared family into the grid. Variant *n* is `<base>-Vn`, in
-// the base's own column and one authored tile height further down per step,
-// and it inherits the base's content rectangle, render offset and drawn
-// size: adding a variant is a picture decision and never a re-declaration
+// Expands one declared family into the grid. Variant *n* is `<base>-Vn`,
+// stepped n authored cells from its base along the family's axis, and it
+// inherits the base's content rectangle, render offset and drawn size:
+// adding a variant is a picture decision and never a re-declaration
 // of geometry. The count was already established to fit the
 // sheet, so every cell the family lands on exists.
 void deriveVariantFamily(DeclaredFamily const& family,
@@ -114,9 +132,14 @@ void deriveVariantFamily(DeclaredFamily const& family,
         throw std::runtime_error(tileNoun + " '" + family.name
             + "' declared a variant family but is not in the grid it was "
             "declared on");
+    auto const step = family.axis == AuthoredVariantAxis::Across
+        ? grid.tileWidth : grid.tileHeight;
     for (int variant = 1; variant <= family.count; ++variant) {
         auto derived = base->second;
-        derived.region.y += variant * grid.tileHeight;
+        if (family.axis == AuthoredVariantAxis::Across)
+            derived.region.x += variant * step;
+        else
+            derived.region.y += variant * step;
         auto const variantName = family.name + "-V" + std::to_string(variant);
         // The pass over the authored names already refuses anything shaped
         // like a derived tile, so this is the backstop rather than the
@@ -134,7 +157,7 @@ void deriveVariantFamily(DeclaredFamily const& family,
 AuthoredTileGrid loadAuthoredTileGrid(YAML::Node const& root,
     bool declaresRenderSemantics, std::string const& tileNoun,
     AuthoredVariantFamilies variantFamilies, std::string const& spritesKey,
-    bool reserveVariantNames)
+    bool reserveVariantNames, AuthoredVariantAxis variantAxis)
 {
     AuthoredTileGrid grid;
     grid.width = root["size"][0].as<int>();
@@ -168,6 +191,7 @@ AuthoredTileGrid loadAuthoredTileGrid(YAML::Node const& root,
         throw std::runtime_error("`" + spritesKey + "` is not a map of "
             + tileNoun + " definitions");
     int const rows = grid.height / th;
+    int const columns = grid.width / tw;
     // Families are derived in a second pass, after every authored sprite has
     // been read. Deriving inside this loop would let a base declared early
     // claim a `-Vn` name before a later authored sprite of that same name
@@ -226,10 +250,15 @@ AuthoredTileGrid loadAuthoredTileGrid(YAML::Node const& root,
         if (!grid.tiles.emplace(name, artwork).second)
             throw std::runtime_error("Duplicate " + tileNoun);
         if (auto const count = readVariantCount(v, name, tileNoun,
-                variantFamilies, row, rows))
+                variantFamilies,
+                variantAxis == AuthoredVariantAxis::Across ? column : row,
+                variantAxis == AuthoredVariantAxis::Across ? columns : rows,
+                variantAxis))
         {
             grid.variantCounts.emplace(name, *count);
-            families.push_back({ name, row, *count });
+            families.push_back({ name, variantAxis,
+                variantAxis == AuthoredVariantAxis::Across ? column : row,
+                *count });
         }
     }
     for (auto const& family : families)

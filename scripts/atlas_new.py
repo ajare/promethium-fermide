@@ -54,13 +54,16 @@ class AtlasSpec:
     # Placeholder art for a full-cell sheet is unreadable without the tile
     # name on it; a sheet of small tiles does not have room for one.
     label_tiles: bool = False
-    # Whether this atlas's format lays out variant family columns. A base
-    # sprite's `variants: N` promises N more tiles stacked directly beneath
-    # it, and only a format with somewhere to put them can keep that promise.
-    # Where the format has no column to grow, the key is refused rather than
-    # ignored - an ignored declaration is a family the author believes
-    # exists and nothing derives (#1038).
+    # Whether this atlas's format lays out variant family lanes, and which
+    # way a lane runs. A base sprite's `variants: N` promises N more tiles
+    # stepping away from it along that axis - `"y"` puts `-V1` .. `-VN` in
+    # the base's own column beneath it, `"x"` puts them in the base's own
+    # row to its right - and only a format with somewhere to put them can
+    # keep that promise. Where the format has no lane to grow, the key is
+    # refused rather than ignored - an ignored declaration is a family the
+    # author believes exists and nothing derives (#1038).
     variant_families: bool = False
+    variant_axis: str = "y"
 
     @property
     def tileset_path(self) -> pathlib.Path:
@@ -151,16 +154,27 @@ def is_reserved_variant_name(name: str) -> bool:
 def derive_sprites(spec: AtlasSpec, tileset: dict) -> dict:
     """Every sprite the sheet holds, with each declared variant family expanded.
 
-    A base sprite's `-Vn` sits in the base's own column one row below the
-    tile above it, and inherits the base's content rectangle, render offset
+    A base sprite's `-Vn` sits `n` authored cells from the base along the
+    family axis, and inherits the base's content rectangle, render offset
     and drawn size. The name and the cell both come from the
     rule rather than from the file, so neither can be written wrong (#1038).
 
+    The axis is the sheet's, not the family's: `"y"` steps down the base's
+    column, `"x"` steps across the base's row so the family reads left to
+    right as `[corridor, corridor-V1, corridor-V2, corridor-V3]`. The C++
+    loader reads the same axis off the same spec of the format, so the two
+    never derive a family into different cells.
+
     A derived tile carries no `variants` key of its own: the key belongs on
     the base that stated the family, and a family under a family has no
-    column of its own to live in.
+    lane of its own to live in.
     """
+    columns = tileset["size"][0] // tileset["tile_size"][0]
     rows = tileset["size"][1] // tileset["tile_size"][1]
+    if spec.variant_axis not in ("x", "y"):
+        raise SystemExit(f"{spec.tileset}: `variant_axis` must be 'x' or 'y', "
+                        f"not {spec.variant_axis!r}")
+    across = spec.variant_axis == "x"
     derived: dict[str, dict] = {}
     for name, sprite in tileset["sprites"].items():
         # `-Vn` is the derivation's own vocabulary. A sprite authored under one
@@ -182,9 +196,9 @@ def derive_sprites(spec: AtlasSpec, tileset: dict) -> dict:
             continue
         if not spec.variant_families:
             raise SystemExit(f"{spec.tileset}: sprite '{name}' declares `variants`, "
-                            f"which {spec.atlas} does not generate a family column "
+                            f"which {spec.atlas} does not generate a family lane "
                             "for; the key belongs on a base sprite of a format that "
-                            "lays out the column beneath it")
+                            "lays out the lane from it")
         count = sprite["variants"]
         if isinstance(count, bool) or not isinstance(count, int):
             raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` must be a "
@@ -193,14 +207,21 @@ def derive_sprites(spec: AtlasSpec, tileset: dict) -> dict:
             raise SystemExit(f"{spec.tileset}: sprite '{name}' `variants` must not "
                             "be negative")
         column, row = sprite["cell"]
-        # The family descends from the base's own row, so its last variant
-        # sits at row + count. Past the last row of the declared sheet there
-        # is no cell for it, and a sheet that quietly stopped short of what
-        # was asked is the silent failure a refusal is here to avoid.
-        if row + count >= rows:
+        # The family runs from the lane the base was authored on, so its
+        # last variant sits at `lane + count`. Past the last lane of the
+        # declared sheet there is no cell for it, and a sheet that quietly
+        # stopped short of what was asked is the silent failure a refusal
+        # is here to avoid. The refusal names the edge it ran off, because
+        # "past the bottom" says nothing useful about a family that walked
+        # out of the right-hand side of the sheet.
+        lane, lanes = (column, columns) if across else (row, rows)
+        if lane + count >= lanes:
+            edge = "right edge" if across else "bottom"
+            where = "column" if across else "row"
             raise SystemExit(f"{spec.tileset}: sprite '{name}' declares {count} "
-                            f"variants, which would run past the bottom of the "
-                            f"declared sheet: the base sits at row {row} of {rows}")
+                            f"variants, which would run past the {edge} of the "
+                            f"declared sheet: the base sits at {where} {lane} "
+                            f"of {lanes}")
         for variant in range(1, count + 1):
             variant_name = f"{name}-V{variant}"
             if variant_name in derived:
@@ -209,7 +230,8 @@ def derive_sprites(spec: AtlasSpec, tileset: dict) -> dict:
                                 "beside the family it belongs to")
             inherited = {key: value for key, value in sprite.items()
                          if key != "variants"}
-            inherited["cell"] = [column, row + variant]
+            inherited["cell"] = ([column + variant, row] if across
+                                 else [column, row + variant])
             derived[variant_name] = inherited
     return derived
 

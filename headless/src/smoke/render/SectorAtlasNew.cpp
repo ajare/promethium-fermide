@@ -132,9 +132,9 @@ namespace
 		"windowframe-BL", "windowframe-BM", "windowframe-BR" };
 
 	// The sheet cell each frame holds, which is the pair of roles read off
-	// the block rather than decoded from a name: columns 15..18 are the
-	// horizontal role `S L M R`, rows 0..3 are the vertical role
-	// `S T M B` from the top of the sheet down, so the bottom-of-window
+	// the block rather than decoded from a name: columns 8..11 are the
+	// horizontal role `S L M R`, rows 2..5 are the vertical role
+	// `S T M B` from the top of the block down, so the bottom-of-window
 	// tiles carry the highest y the way they sit lowest in the window.
 	struct BlockCell
 	{
@@ -143,21 +143,21 @@ namespace
 	};
 
 	std::map<std::string, BlockCell> const kWindowframeCells{
-		{ "windowframe-SS", { 15, 0 } },
-		{ "windowframe-SL", { 16, 0 } },
-		{ "windowframe-SM", { 17, 0 } },
-		{ "windowframe-SR", { 18, 0 } },
-		{ "windowframe-TS", { 15, 1 } },
-		{ "windowframe-TL", { 16, 1 } },
-		{ "windowframe-TM", { 17, 1 } },
-		{ "windowframe-TR", { 18, 1 } },
-		{ "windowframe-MS", { 15, 2 } },
-		{ "windowframe-ML", { 16, 2 } },
-		{ "windowframe-MR", { 18, 2 } },
-		{ "windowframe-BS", { 15, 3 } },
-		{ "windowframe-BL", { 16, 3 } },
-		{ "windowframe-BM", { 17, 3 } },
-		{ "windowframe-BR", { 18, 3 } } };
+		{ "windowframe-SS", { 8, 2 } },
+		{ "windowframe-SL", { 9, 2 } },
+		{ "windowframe-SM", { 10, 2 } },
+		{ "windowframe-SR", { 11, 2 } },
+		{ "windowframe-TS", { 8, 3 } },
+		{ "windowframe-TL", { 9, 3 } },
+		{ "windowframe-TM", { 10, 3 } },
+		{ "windowframe-TR", { 11, 3 } },
+		{ "windowframe-MS", { 8, 4 } },
+		{ "windowframe-ML", { 9, 4 } },
+		{ "windowframe-MR", { 11, 4 } },
+		{ "windowframe-BS", { 8, 5 } },
+		{ "windowframe-BL", { 9, 5 } },
+		{ "windowframe-BM", { 10, 5 } },
+		{ "windowframe-BR", { 11, 5 } } };
 
 	// ------------------------------------------------------------------
 	// The atlas as the application holds it.
@@ -513,19 +513,31 @@ namespace
 		for (auto const& name : allSurfaceBases())
 			require(authored.surfaces.count(name),
 				"SectorAtlas registers no '" + name + "' surface");
-		// The twelve bases form one row across the top of the sheet. That is
-		// what leaves every column below a base free to hold that base's
-		// family, and why the sheet grew down rather than sideways. The
-		// doorframe block stands to the right of the twelve surface columns
-		// and the windowframe block to the right of that, so the sheet is
-		// nineteen columns wide, and four rows deep because each base
-		// carries three variant rows and neither frame needs a row per
-		// height class or wall (#1054, #1059, #1075).
-		require(authored.width == 2432 && authored.height == 1280,
-			"SectorAtlas is not the 2432x1280 sheet its set is sized for");
+		// The twelve families are lanes of four cells running right from
+		// their base, stacked two to a row down the left of the sheet. The
+		// doorframe block stands to their right across the top two rows and
+		// the windowframe block beneath it, which packs the set into
+		// fifteen columns and six rows - 1920x1920 (#1054, #1059, #1075).
+		require(authored.width == 1920 && authored.height == 1920,
+			"SectorAtlas is not the 1920x1920 sheet its set is sized for");
+		// Every base sits at the left end of a four-cell lane and its
+		// family fills the three cells to its right.
 		for (auto const& name : allSurfaceBases())
-			require(authored.surfaces.at(name).y == 0,
-				"'" + name + "' is not in the base strip along the top of the sheet");
+		{
+			auto const& base = authored.surfaces.at(name);
+			require(base.x % 512 == 0,
+				"'" + name + "' does not start a four-cell lane");
+			for (int step = 1; step <= 3; ++step)
+			{
+				auto const variant = name + "-V" + std::to_string(step);
+				if (!authored.surfaces.count(variant)) continue;
+				auto const& derived = authored.surfaces.at(variant);
+				require(derived.x == base.x + step * 128
+						&& derived.y == base.y,
+					"'" + variant + "' is not one cell right of the cell "
+					"before it in its lane");
+			}
+		}
 		auto const sheet = pngSize(context.fixture("resources/textures/sectors-new.png"));
 		require(sheet.first == authored.width && sheet.second == authored.height,
 			"The committed sectors-new.png is " + std::to_string(sheet.first) + "x"
@@ -589,8 +601,8 @@ namespace
 			require(authored.overlays.at(name).x == static_cast<int>(want.column) * 128
 					&& authored.overlays.at(name).y == static_cast<int>(want.row) * 320,
 				name + " is not in the windowframe block's cell for its role: "
-				"the block's columns are 15..18 for S/L/M/R and its rows are "
-				"0..3 for S/T/M/B from the top of the sheet down, so it "
+				"the block's columns are 8..11 for S/L/M/R and its rows are "
+				"2..5 for S/T/M/B from the top of the block down, so it "
 				"belongs at column " + std::to_string(want.column) + ", row "
 					+ std::to_string(want.row));
 		}
@@ -1056,24 +1068,25 @@ namespace
 			+ extraKeys;
 	}
 
-	// The full ten-surface set laid out across one row of a sheet deep
-	// enough for each base's family to descend beneath it. The variant
-	// count, the sheet depth and the row the bases sit in are the only
-	// things a caller controls, so a refusal about one is never confounded
-	// by another.
-	std::string familyTilesetYaml(int variants, int sheetRows, int baseRow = 0)
+	// The full ten-surface set laid out across one row of a sheet wide
+	// enough for each base's family to run out beside it. The variant
+	// count, the sheet width and the column the lanes start in are the
+	// only things a caller controls, so a refusal about one is never
+	// confounded by another.
+	std::string familyTilesetYaml(int variants, int sheetColumns,
+		int baseColumn = 0)
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
 			<< "image: invented.png\n"
-			<< "size: [1536, " << (sheetRows * 320) << "]\n"
+			<< "size: [" << (sheetColumns * 128) << ", 320]\n"
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";
-		int column = 0;
+		int column = baseColumn;
 		for (auto const& name : kSurfaces)
 		{
 			yaml << "  " << name << ":\n"
-				<< "    cell: [" << column++ << ", " << baseRow << "]\n"
+				<< "    cell: [" << column++ << ", 0]\n"
 				<< "    variants: " << variants << "\n"
 				<< "    content: [0, 0, 128, 320]\n"
 				<< "    offset: [0.0, 0.0]\n"
@@ -1084,7 +1097,7 @@ namespace
 		for (auto const& name : kFlatSurfaces)
 		{
 			yaml << "  " << name << ":\n"
-				<< "    cell: [" << column++ << ", " << baseRow << "]\n"
+				<< "    cell: [" << column++ << ", 0]\n"
 				<< "    content: [0, 0, 128, 320]\n"
 				<< "    offset: [0.0, 0.0]\n"
 				<< "    drawn_size: [1.0, 1.0]\n";
@@ -1430,32 +1443,33 @@ namespace
 			"The installed-atlas query reports a count for a derived tile");
 	}
 
-	// A family that runs past the bottom of the declared sheet describes a
-	// tile no cell exists for. The sheet cannot show what was asked, and a
+	// A family that runs past the right edge of the declared sheet describes
+	// a tile no cell exists for. The sheet cannot show what was asked, and a
 	// sheet that quietly stopped short of the count is worse than a load
 	// that says so: the author would ship believing there were four.
 	void loaderRefusesAFamilyThatRunsPastTheSheet(smoke::Context const& context)
 	{
 		using smoke::require;
-		// Four sheet rows, numbered 0 to 3. A base in the last row that
-		// declares one variant wants a row 4 the sheet does not have.
+		// Twelve sheet columns, numbered 0 to 11. The twelve lanes fill
+		// them, and the last family - the tenth sprite, in column 9 - that
+		// declares three variants wants a column 12 the sheet does not have.
 		auto const refusal = loadRefusal(context, "family-past-the-sheet",
-			familyTilesetYaml(1, 4, 3));
-		require(refusal.find("run past the bottom") != std::string::npos,
-			"A family descending past the last declared row was accepted: "
+			familyTilesetYaml(3, 12));
+		require(refusal.find("run past the right edge") != std::string::npos,
+			"A family running past the last declared column was accepted: "
 			+ refusal);
 	}
 
 	// The same set with room to stand loads, and every derived tile lands
-	// where the rule puts it: its base's column, one authored tile height
-	// per step down, with the base's content, offset and drawn size
+	// where the rule puts it: its base's row, one authored tile width per
+	// step across, with the base's content, offset and drawn size
 	// carried through untouched.
 	void loaderDerivesEachVariantOfAFamilyThatFits(smoke::Context const& context)
 	{
 		using smoke::require;
 		auto const path = context.temporaryRoot() / "family-fits.tileset.yaml";
 		std::ofstream out(path, std::ios::binary | std::ios::trunc);
-		out << familyTilesetYaml(3, 4);
+		out << familyTilesetYaml(3, 13);
 		out.close();
 		require(bool(out), "Could not write the fixture tileset: " + path.string());
 		auto const loaded = SectorTileset::load(path);
@@ -1472,10 +1486,11 @@ namespace
 				auto const variant = name + "-V" + std::to_string(step);
 				require(loaded.tiles.count(variant), variant + " was not derived");
 				auto const& derived = loaded.tiles.at(variant);
-				require(derived.region.x == base.region.x,
-					variant + " left its base's column");
-				require(derived.region.y == base.region.y + step * 320,
-					variant + " is not one authored tile height per step below its base");
+				require(derived.region.y == base.region.y,
+					variant + " left its base's row");
+				require(derived.region.x == base.region.x + step * 128,
+					variant + " is not one authored tile width per step across "
+					"from its base");
 				require(derived.region.width == base.region.width
 						&& derived.region.height == base.region.height,
 					variant + " cuts different content than its base cuts");
@@ -1495,9 +1510,9 @@ namespace
 		smoke::Context const& context)
 	{
 		using smoke::require;
-		auto yaml = familyTilesetYaml(1, 2);
+		auto yaml = familyTilesetYaml(1, 12);
 		yaml += "  corridor-V1:\n"
-			"    cell: [0, 1]\n"
+			"    cell: [11, 0]\n"
 			"    content: [0, 0, 128, 320]\n"
 			"    offset: [0.0, 0.0]\n"
 			"    drawn_size: [1.0, 1.0]\n";
@@ -1513,7 +1528,7 @@ namespace
 	void loaderRefusesVariantsWrittenOnTheFile(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto yaml = familyTilesetYaml(0, 1);
+		auto yaml = familyTilesetYaml(0, 12);
 		yaml.insert(yaml.find("sprites:"), "variants: 3\n");
 		auto const refusal = loadRefusal(context, "variants-on-the-file", yaml);
 		require(refusal.find("declared on a base sprite") != std::string::npos,

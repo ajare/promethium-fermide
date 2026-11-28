@@ -115,10 +115,12 @@ CELL_HEIGHT = 320
 HORIZONTAL_ROLES = ["S", "L", "M", "R"]
 VERTICAL_ROLES = ["S", "T", "M", "B"]
 
-# The first column of the windowframe block. The twelve surface columns
-# come first, then the three doorframe columns, then the four fresh ones
-# the windowframe block stands in.
-BLOCK_FIRST_COLUMN = 15
+# The first column and first row of the windowframe block. The eight
+# surface columns - four lanes of two - come first, and the block stands
+# beside them at column 8, below the three-column doorframe block that
+# owns the top two rows.
+BLOCK_FIRST_COLUMN = 8
+BLOCK_FIRST_ROW = 2
 
 # The frames this set authors, with the glass rect each one frames in
 # World units: the horizontal span across its cell, and the span's bottom
@@ -296,14 +298,15 @@ def main() -> int:
                   f"{name} carries the wall '{wall}'; the frame is keyed by "
                   "its place in the span and by nothing else")
 
-    # The sheet grew to the size the role grid needs: nineteen columns by
-    # four rows, so the block has four columns of its own and four rows
-    # to stand its four vertical roles in.
+    # The sheet is the size the whole set packs to: fifteen columns by
+    # six rows, which is where a near-square sheet of 128x320 cells lands
+    # once the twelve surface lanes, the three-column doorframe block and
+    # the four-column windowframe block are all standing on it.
     width, height = tileset["size"]
-    check(width == 19 * CELL_WIDTH and height == 4 * CELL_HEIGHT,
+    check(width == 15 * CELL_WIDTH and height == 6 * CELL_HEIGHT,
           f"the atlas sheet is {width}x{height}; the windowframe block "
-          f"needs the sheet at {19 * CELL_WIDTH}x{4 * CELL_HEIGHT} - "
-          f"nineteen columns by four rows of {CELL_WIDTH}x{CELL_HEIGHT}")
+          f"needs the sheet at {15 * CELL_WIDTH}x{6 * CELL_HEIGHT} - "
+          f"fifteen columns by six rows of {CELL_WIDTH}x{CELL_HEIGHT}")
 
     for name in GLASS_RECTS:
         sprite = overlays.get(name)
@@ -345,13 +348,15 @@ def main() -> int:
         column, row = sprite["cell"]
         check(column == BLOCK_FIRST_COLUMN
                 + HORIZONTAL_ROLES.index(horizontal)
-                and row == VERTICAL_ROLES.index(vertical),
+                and row == BLOCK_FIRST_ROW + VERTICAL_ROLES.index(vertical),
               f"{name} is in sheet cell [{column}, {row}]; the role grid "
-              f"puts the '{vertical}' row at {VERTICAL_ROLES.index(vertical)} "
+              f"puts the '{vertical}' row at "
+              f"{BLOCK_FIRST_ROW + VERTICAL_ROLES.index(vertical)} "
               f"and the '{horizontal}' column at "
               f"{BLOCK_FIRST_COLUMN + HORIZONTAL_ROLES.index(horizontal)}, "
               "because the block is the grid and the bottom-of-window "
-              "tiles sit lowest on the sheet")
+              "tiles sit lowest in the block the way they sit lowest in "
+              "the window")
 
         hole = sprite.get("hole")
         check(isinstance(hole, list) and len(hole) == 4,

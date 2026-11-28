@@ -258,11 +258,11 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
-	// A variant frames its own row.
+	// A variant frames its own cell.
 	// ------------------------------------------------------------------
 
 	// The swatch strip shows a family by name, and every name has to frame
-	// the row that family was derived into. A preview that resolved every
+	// the cell that family was derived into. A preview that resolved every
 	// variant to its base would look right on the base swatch and be wrong
 	// on every other one.
 	void aVariantFramesItsOwnRowAndNotItsBases(smoke::Context const& context)
@@ -277,11 +277,11 @@ namespace
 				tile + " was refused although the family derived it");
 			requireFramesWholeTile(commands, atlas, tile, 4.0f, 4.0f, 132.0f,
 				40.0f);
-			// And it is not the base's row wearing the variant's name.
+			// And it is not the base's cell wearing the variant's name.
 			auto const& base = atlas.surfaces.at("corridor");
 			auto const& derived = atlas.surfaces.at(tile);
-			require(derived.y != base.y,
-				tile + " shares its base's row, so this check cannot tell them apart");
+			require(derived.x != base.x,
+				tile + " shares its base's cell, so this check cannot tell them apart");
 		}
 	}
 

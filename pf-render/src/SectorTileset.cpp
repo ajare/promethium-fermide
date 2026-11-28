@@ -49,13 +49,16 @@ constexpr std::array<char const*, 12> kSectorSurfaces{ "room", "corridor",
 // contradicts its own repeat.
 //
 // A variant family is derived by the shared grid rather than here. Each base
-// sprite's `variants: N` yields `-V1` .. `-VN` in the base's own column,
-// one row below the last, each inheriting the base's content rectangle,
-// render offset and drawn size. The author states the count
+// sprite's `variants: N` yields `-V1` .. `-VN` stepped across the base's
+// own row - `[corridor, corridor-V1, corridor-V2, corridor-V3]` reading
+// left to right - each inheriting the base's content rectangle, render
+// offset and drawn size. The author states the count
 // and the grid does the rest, so a variant's name and its position cannot
 // disagree with the family they belong to - and the object loader derives
 // the identical rule from the identical code rather than restating it
-// (#1038, #1053).
+// (#1038, #1053). The Sector sheet takes the `Across` axis so a family
+// occupies one row of four cells, which is what lets the whole set pack
+// near-square instead of standing four rows deep under one base row.
 SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
     YAML::Node const& root)
 {
@@ -91,7 +94,8 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
                 "repeat is per World cell");
     };
     auto const grid = loadAuthoredTileGrid(root, true, "sector surface",
-        AuthoredVariantFamilies::Derived);
+        AuthoredVariantFamilies::Derived, "sprites", true,
+        AuthoredVariantAxis::Across);
     result.width = grid.width;
     result.height = grid.height;
     // The grid hands back the base sprites and their derived variants in one
@@ -139,11 +143,12 @@ SectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
         // The overlays derive nothing, and the `-Vn` shape is still the
         // derivation's, because the derivation exists - in this same
         // file's `sprites` map. `variantFamilies` says only that this map
-        // grows no family column; `reserveVariantNames` is asked
+        // grows no family lane; `reserveVariantNames` is asked
         // separately, so an overlay authored as `doorframe-room-1r-L0-V1`
         // is refused rather than reading as a family nothing made, and a
         // family declared later cannot be stopped by a name an author had
-        // already written (#1069).
+        // already written (#1069). The axis is not passed here because
+        // nothing in this map derives along it.
         auto const overlayGrid = loadAuthoredTileGrid(root, true,
             "sector overlay", AuthoredVariantFamilies::Refused, "overlays",
             true);
