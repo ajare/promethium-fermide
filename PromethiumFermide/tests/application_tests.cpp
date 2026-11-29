@@ -917,7 +917,7 @@ void checkSelectedSectorAtlases(wp::application::resourcesystem::ResourceManager
     // Artwork selection is a resource-binding edit, so it goes through the
     // authoring surface rather than through anything the game can reach (#970).
     game::WorldAuthoring authoring(*map->getRuntime());
-    require(map->getRuntime()->world().furnitureImageSetResourceName() == "FurnitureAtlas", "Map must default Furniture artwork");
+    require(map->getRuntime()->world().furnitureImageSetResourceName() == "FurnitureAtlasTiles", "Map must default Furniture artwork");
     authoring.world().setFurnitureImageSetResourceName(name);
     resources.loadAtlases();
     require(map->getRuntime()->world().furnitureImageSetResourceName() == name, "Map loading lost Furniture artwork name");
@@ -939,7 +939,7 @@ void checkSelectedSectorAtlases(wp::application::resourcesystem::ResourceManager
     resources.load();
     auto map = std::dynamic_pointer_cast<pf::application::Map>(manager.getResource("World", "World"));
     game::WorldAuthoring authoring(*map->getRuntime());
-    require(map->getRuntime()->world().agentImageSetResourceName() == "AgentAtlas", "Map must default Agent artwork");
+    require(map->getRuntime()->world().agentImageSetResourceName() == "AgentAtlasTiles", "Map must default Agent artwork");
     authoring.world().setAgentImageSetResourceName(name);
     resources.loadAtlases();
     require(map->getRuntime()->world().agentImageSetResourceName() == name, "Map loading lost Agent artwork name");

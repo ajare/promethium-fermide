@@ -21,39 +21,22 @@ namespace pf::render
 	// includer (the same alias `AtlasInstall.h` keeps for the same reason).
 	using SheetResource = std::shared_ptr<wp::application::resourcesystem::Resource>;
 
-	// Acquires, creates and loads one `ImageSet`, and refuses anything that
-	// is not one (#1097).
-	//
-	// Refusal is clean. A name the manifest declares as something else - a
-	// World, a Furniture catalogue - has its acquisition handed back before
-	// the throw, and so does one that fails to create or load part-way
-	// through. A caller that catches therefore holds nothing under a name it
-	// could not take up, which is what keeps a refused atlas out of the
-	// process rather than left acquired and half-built.
-	//
-	// This is the shape every atlas take-up in the renderer uses. It sits out
-	// here rather than inside `WorldRenderStack` for the reason the install
-	// path sits out here: the stack cannot exist without a live OpenGL
-	// context and nothing in this trio needs one, so a headless check drives
-	// the very calls the application makes instead of re-implementing them
-	// beside it (#1030's argument, reused for #1097).
-	//
-	// Throws `std::runtime_error` naming the resource when it is not an
-	// `ImageSet`, and whatever create or load raised when it is one that
-	// will not come up.
-	SheetResource loadImageSet(
-		wp::application::resourcesystem::ResourceManager& manager,
-		std::string const& name);
-
 	// Acquires, creates and loads one `SectorTileset`, and refuses anything
 	// that is not one (#1133).
 	//
-	// The same shape as `loadImageSet` and the same clean refusal, because
-	// the Sector slot took the same problem: a name the manifest declares as
-	// something else has to leave nothing behind. What changed is the kind,
-	// not the trio - the slot now names a tileset resource and gets its pixel
-	// sheet out of that resource's `ImageSet` dependency rather than being
-	// the sheet itself.
+	// Refusal is clean. A name the manifest declares as something else - a
+	// World, a Furniture catalogue, a bare `ImageSet` - has its acquisition
+	// handed back before the throw, and so does one that fails to create or
+	// load part-way through. A caller that catches therefore holds nothing
+	// under a name it could not take up, which is what keeps a refused
+	// atlas out of the process rather than left acquired and half-built.
+	//
+	// This is the shape every viewport take-up in the renderer uses. It sits
+	// out here rather than inside `WorldRenderStack` for the reason the
+	// install path sits out here: the stack cannot exist without a live
+	// OpenGL context and nothing in this trio needs one, so a headless check
+	// drives the very calls the application makes instead of
+	// re-implementing them beside it (#1030's argument, reused for #1097).
 	//
 	// Note what is *not* checked here. Whether the tileset's tiles fit the
 	// sheet it is paired with is not this function's question: the tileset
@@ -64,6 +47,30 @@ namespace pf::render
 	// `SectorTileset`, and whatever create or load raised when it is one
 	// that will not come up.
 	SheetResource loadSectorTileset(
+		wp::application::resourcesystem::ResourceManager& manager,
+		std::string const& name);
+
+	// Acquires, creates and loads one `ObjectTileset`, and refuses anything
+	// that is not one (#1134).
+	//
+	// The take-up the three object-shaped viewport slots use, and the same
+	// shape as the Sector slot's. A name the manifest declares as a bare
+	// `ImageSet`, or as a `SectorTileset`, is refused here with the
+	// acquisition handed back before the throw - which is the first half of
+	// the type mismatch this ticket asks for. The second half is the cast at
+	// the install, which refuses anything that reached it without being an
+	// `ObjectTileset`. Neither half compares a field to find the difference,
+	// because there is no field on either resource that says it.
+	//
+	// As with the sector take-up, whether the tileset's tiles fit the sheet
+	// it is paired with is not asked here. The tileset is well formed
+	// whatever it is paired with; the fit is refused by the install, where
+	// both halves are in hand.
+	//
+	// Throws `std::runtime_error` naming the resource when it is not an
+	// `ObjectTileset`, and whatever create or load raised when it is one
+	// that will not come up.
+	SheetResource loadObjectTileset(
 		wp::application::resourcesystem::ResourceManager& manager,
 		std::string const& name);
 
@@ -94,10 +101,10 @@ namespace pf::render
 	// closed rather than a leak being stopped. What changes is that the stack
 	// no longer holds artwork nothing points at.
 	//
-	// Kept out of `WorldRenderStack` for the same reason as `loadImageSet`:
-	// nothing here needs a GL context. The manager is handed to each call
-	// rather than stored, so the holdings carry no lifetime question about
-	// the manager they were filled from.
+	// Kept out of `WorldRenderStack` for the same reason as the take-up
+	// helpers above: nothing here needs a GL context. The manager is handed
+	// to each call rather than stored, so the holdings carry no lifetime
+	// question about the manager they were filled from.
 	class SectorSheetHoldings
 	{
 	public:

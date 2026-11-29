@@ -24,6 +24,7 @@ int main(int argc, char** argv)
 	render_smoke::registerSectorAtlas(checks);
 	render_smoke::registerTilesetLoaders(checks);
 	render_smoke::registerSectorTilesetResource(checks);
+	render_smoke::registerObjectTilesetResource(checks);
 	render_smoke::registerSectorSurfaceDrawContract(checks);
 	render_smoke::registerSectorSurfacePerCellResolution(checks);
 	render_smoke::registerSectorSurfaceBottomClip(checks);

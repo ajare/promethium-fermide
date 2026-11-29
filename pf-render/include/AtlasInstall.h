@@ -101,17 +101,19 @@ namespace pf::render
 	// the reason it did not, which the host reports and the canvas draws as
 	// magenta.
 	//
-	// The Sector slot is named for a `SectorTileset` resource and holds one;
-	// its pixel sheet comes out of that resource's `ImageSet` dependency
-	// rather than being the thing the slot carries (#1133). The three
-	// object-shaped slots still name their `ImageSet` directly (#1134 moves
-	// them).
+	// Since #1134 all four name a tileset resource rather than a pixel sheet.
+	// The Sector slot was moved first (#1133) and the three object-shaped
+	// slots follow it onto `ObjectTileset`: each names the tileset that says
+	// what its tiles mean, and that tileset names the sheet its tiles are cut
+	// from as its own `ImageSet` dependency. What a slot carries and what it
+	// draws from are two different resources now, and the pairing between
+	// them is one the manifest declares rather than one the install hopes at.
 	struct ViewportAtlasSlots
 	{
 		std::string sectorName{ kDefaultSectorTilesetName };
-		std::string objectName{ "ObjectAtlas" };
-		std::string agentName{ "AgentAtlas" };
-		std::string furnitureName{ "FurnitureAtlas" };
+		std::string objectName{ "ObjectAtlasTiles" };
+		std::string agentName{ "AgentAtlasTiles" };
+		std::string furnitureName{ "FurnitureAtlasTiles" };
 		AtlasResource sector;
 		AtlasResource objects;
 		AtlasResource agent;
@@ -360,8 +362,21 @@ namespace pf::render
 			AtlasResource const& set, AtlasAuthoredFormat format);
 
 		// Installs one object-shaped atlas - the Objects slot, or the Agent or
-		// Furniture slot, which share the object-shaped loader but not the
-		// object geometry - into the tileset `install` writes.
+		// Furniture slot, which share the object-shaped tileset type but not
+		// the object geometry - into the tileset `install` writes.
+		//
+		// `tileset` is the `ObjectTileset` the slot names. The pixel sheet is
+		// not an argument: it comes out of that resource's `ImageSet`
+		// dependency, which is the pairing the manifest declares, exactly as
+		// it is for the Sector slot (#1133, #1134). The install pairs the
+		// tileset's render semantics against the sheet's regions.
+		//
+		// Anything that is not an `ObjectTileset` - a bare `ImageSet`, or a
+		// `SectorTileset` - is refused as the bad pairing it is, by the cast,
+		// not by a comparison of names or of kinds. There is nothing to
+		// compare: a sector tileset carries surfaces, overlays and boundary
+		// strips and no drawn sizes at all, so there is no field on it that
+		// could be asked whether it is an object set.
 		//
 		// `enforceObjectContract` asks the Objects contract of the set first:
 		// a set that declares render semantics must be able to carry the
@@ -370,8 +385,8 @@ namespace pf::render
 		// installing it and reporting afterwards would still draw a Door's
 		// artwork outside the Door's collision. `mandatory` decides whether
 		// the failure also throws.
-		void installObjectSlot(std::string const& setName,
-			AtlasResource const& set, void (*install)(ObjectTileset, TextureId),
+		void installObjectSlot(std::string const& slotName,
+			AtlasResource const& tileset, void (*install)(ObjectTileset, TextureId),
 			std::string& diagnostic, bool mandatory, bool enforceObjectContract);
 
 		// Installs the Sector slot from a tileset resource (#1133).
@@ -497,6 +512,17 @@ namespace pf::render
 		// Throws whatever a broken pairing throws; the callers catch it into
 		// their diagnostic.
 		SectorTileset buildSectorTileset(std::string const& slotName,
+			AtlasResource const& tileset);
+
+		// The object-shaped half of the install, built the same way and read
+		// from the same kind of thing: authored semantics already parsed in
+		// the resource, pixels already decoded behind the `ImageSet`
+		// dependency, and no file opened (#1134).
+		//
+		// Throws when the resource is not an `ObjectTileset`, when it declares
+		// no `ImageSet`, or when the sheet and the authored tiles cannot be
+		// paired.
+		ObjectTileset buildObjectTileset(std::string const& slotName,
 			AtlasResource const& tileset);
 
 		// The registry, parsed on first use and shared by every install this

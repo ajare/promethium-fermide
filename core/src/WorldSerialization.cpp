@@ -1612,24 +1612,24 @@ namespace core
 		return record;
 	}
 
-	// The tileset resource name a stored Sector artwork name resolves to
-	// (#1133).
+	// The tileset resource name a stored viewport artwork name resolves to
+	// (#1133 for the Sector slot, #1134 for the three object-shaped ones).
 	//
-	// The World's Sector slot names a `SectorTileset` now, and the tileset
-	// that goes with an atlas is named `<AtlasName>Tiles` beside it. A
-	// document written before this change stored the atlas itself -
-	// `SectorAtlas` - so the old name is read as the tileset sitting next
-	// to it, which pairs the same sheet with the same render semantics and
-	// draws what it drew before.
+	// All four viewport slots name a tileset now, and the tileset that goes
+	// with an atlas is named `<AtlasName>Tiles` beside it. A document written
+	// before the move stored the atlas itself - `SectorAtlas`, `ObjectAtlas`,
+	// `AgentAtlas`, `FurnitureAtlas` - so the old name is read as the tileset
+	// sitting next to it, which pairs the same sheet with the same render
+	// semantics and draws what it drew before.
 	//
 	// The rule is applied only where it has not already been applied. This
 	// build's schema version is unchanged by the move, so a document this
 	// build wrote already carries the tileset name, and suffixing it again
-	// on the next load would ask for `SectorAtlasTilesTiles` - a resource
-	// nothing declares, and one that would make the Sector slot paint
-	// magenta for a World that was drawing fine. An empty name is left
-	// empty: that is an absent selection, not an old one.
-	std::string sectorTilesetNameFor(std::string const& stored)
+	// on the next load would ask for `ObjectAtlasTilesTiles` - a resource
+	// nothing declares, and one that would make the slot paint magenta for a
+	// World that was drawing fine. An empty name is left empty: that is an
+	// absent selection, not an old one.
+	std::string tilesetResourceNameFor(std::string const& stored)
 	{
 		static std::string const suffix{ "Tiles" };
 		if (stored.empty()) return stored;
@@ -1662,20 +1662,23 @@ namespace core
 		auto const levelsHigh = serializer.readUint32("levelsHigh");
 
 		std::shared_ptr<const FurnitureCatalogue> furnitureCatalogue;
-		// The Sector slot names the tileset resource, and the default is the
-		// tileset that ships beside the default sheet (#1133). A document
-		// that stores the old sheet name is resolved through
-		// `sectorTilesetNameFor`, which is also what keeps a name already in
+		// All four viewport slots name a tileset resource, and the defaults are
+		// the tilesets that ship beside the four default sheets (#1133, #1134).
+		// A document that stores an old sheet name is resolved through
+		// `tilesetResourceNameFor`, which is also what keeps a name already in
 		// the new form from being moved twice.
-		auto sectorImageSetName = sectorTilesetNameFor(
+		auto sectorImageSetName = tilesetResourceNameFor(
 			serializer.readString("sectorImageSet", true, "SectorAtlasTiles"));
 		// The fourth atlas selection (#1022). Absent on every document written
 		// before the Objects atlas became selectable, where it reads the
-		// canonical `ObjectAtlas` - which, since the #1013 terminus dropped the
+		// canonical tileset - which, since the #1013 terminus dropped the
 		// `New` suffix, is the sheet sized for the 128x320 World cell.
-		auto objectImageSetName = serializer.readString("objectImageSet", true, "ObjectAtlas");
-		auto agentImageSetName = serializer.readString("agentImageSet", true, "AgentAtlas");
-		auto furnitureImageSetName = serializer.readString("furnitureImageSet", true, "FurnitureAtlas");
+		auto objectImageSetName = tilesetResourceNameFor(
+			serializer.readString("objectImageSet", true, "ObjectAtlasTiles"));
+		auto agentImageSetName = tilesetResourceNameFor(
+			serializer.readString("agentImageSet", true, "AgentAtlasTiles"));
+		auto furnitureImageSetName = tilesetResourceNameFor(
+			serializer.readString("furnitureImageSet", true, "FurnitureAtlasTiles"));
 		std::string furnitureResourceName;
 		// Schemas 43-49 were emitted independently by the Furniture and
 		// Chamber/Dumbwaiter branches, so either identity field may be absent.

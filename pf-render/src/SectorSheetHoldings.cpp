@@ -11,7 +11,6 @@
 #include <string>
 #include <utility>
 
-#include <willpower/application/resourcesystem/ImageSetResource.h>
 #include <willpower/application/resourcesystem/Resource.h>
 #include <willpower/application/resourcesystem/ResourceManager.h>
 #include "TilesetResources.h"
@@ -23,17 +22,17 @@ namespace pf::render
 		namespace resources = wp::application::resourcesystem;
 	}
 
-	resources::ResourcePtr loadImageSet(resources::ResourceManager& manager,
+	resources::ResourcePtr loadSectorTileset(resources::ResourceManager& manager,
 		std::string const& name)
 	{
 		auto resource = manager.acquireResource(name);
-		if (!std::dynamic_pointer_cast<resources::ImageSetResource>(resource))
+		if (!std::dynamic_pointer_cast<SectorTilesetResource>(resource))
 		{
 			// Handed back before the throw. Leaving it acquired would leave a
 			// resource this stack cannot draw with standing on the manager's
 			// reference count with nothing left to release it.
 			manager.releaseResource(resource);
-			throw std::runtime_error(name + " is not an ImageSet resource");
+			throw std::runtime_error(name + " is not a SectorTileset resource");
 		}
 		try
 		{
@@ -48,17 +47,18 @@ namespace pf::render
 		return resource;
 	}
 
-	resources::ResourcePtr loadSectorTileset(resources::ResourceManager& manager,
+	resources::ResourcePtr loadObjectTileset(resources::ResourceManager& manager,
 		std::string const& name)
 	{
 		auto resource = manager.acquireResource(name);
-		if (!std::dynamic_pointer_cast<SectorTilesetResource>(resource))
+		if (!std::dynamic_pointer_cast<ObjectTilesetResource>(resource))
 		{
-			// Handed back before the throw, for the same reason `loadImageSet`
-			// hands back: a resource this stack cannot draw with must not stay
-			// acquired with nothing left to release it.
+			// Handed back before the throw, as the other two take-ups hand
+			// theirs back. A name that declares a `SectorTileset` or a bare
+			// `ImageSet` is refused on its type and nothing of it is left
+			// acquired (#1134).
 			manager.releaseResource(resource);
-			throw std::runtime_error(name + " is not a SectorTileset resource");
+			throw std::runtime_error(name + " is not an ObjectTileset resource");
 		}
 		try
 		{

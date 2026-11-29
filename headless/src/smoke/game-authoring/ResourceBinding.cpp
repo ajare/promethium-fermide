@@ -137,11 +137,13 @@ void registerGameAuthoringResourceBinding(std::vector<smoke::Check>& checks)
 			auto& authoring = *fixture.authoring;
 			auto& runtime = *fixture.runtime;
 			// A World is authored against the replacement atlases it defaults to
-			// (#1023), and the runtime reads those too.
+			// (#1023), and the runtime reads those too. All four of those
+			// defaults name a tileset resource now, so all four carry the
+			// `Tiles` suffix (#1133, #1134).
 			require(runtime.sectorImageSetResourceName() == "SectorAtlasTiles"
-				&& runtime.agentImageSetResourceName() == "AgentAtlas"
-				&& runtime.furnitureImageSetResourceName() == "FurnitureAtlas"
-				&& runtime.objectImageSetResourceName() == "ObjectAtlas",
+				&& runtime.agentImageSetResourceName() == "AgentAtlasTiles"
+				&& runtime.furnitureImageSetResourceName() == "FurnitureAtlasTiles"
+				&& runtime.objectImageSetResourceName() == "ObjectAtlasTiles",
 				"the runtime does not read the default image set names a fresh World carries");
 
 			authoring.setSectorImageSetResourceName("sectors.tiles.lua");

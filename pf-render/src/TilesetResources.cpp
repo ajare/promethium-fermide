@@ -1,4 +1,8 @@
-// The Sector TileSet as a resource (#1132, spec #1129).
+// The TileSets as resources (#1132, #1134, spec #1129).
+//
+// The sector set came first and the object-shaped set was built beside it
+// on the same shape, so everything below said first about `SectorTileset`
+// is said again about `ObjectTileset` by the same code paths.
 //
 // There are two interesting things this file does, and one of them is the
 // absence of the third.
@@ -29,12 +33,15 @@
 #include "TilesetResources.h"
 
 #include <memory>
+#include <set>
+#include <stdexcept>
 #include <utility>
 
 #include <willpower/application/resourcesystem/ResourceManager.h>
 #include <willpower/application/resourcesystem/ResourceExceptions.h>
 #include <willpower/application/resourcesystem/ResourceFactory.h>
 #include <willpower/application/resourcesystem/TextFileResource.h>
+#include <willpower/application/resourcesystem/ImageResource.h>
 #include <willpower/application/resourcesystem/ImageSetResource.h>
 
 namespace pf::render
@@ -123,6 +130,8 @@ namespace pf::render
 	{
 		manager.addResourceFactory(new Factory<SectorTilesetResource>(
 			kSectorTilesetType));
+		manager.addResourceFactory(new Factory<ObjectTilesetResource>(
+			kObjectTilesetType));
 	}
 
 	std::shared_ptr<resources::ImageSetResource> sectorSheetOf(
@@ -138,5 +147,94 @@ namespace pf::render
 			return nullptr;
 		return std::dynamic_pointer_cast<resources::ImageSetResource>(
 			tileset->getDependentResource(kTilesetImageSetDependency));
+	}
+
+	ObjectTilesetResource::ObjectTilesetResource(std::string const& name,
+		std::string const& namesp, std::string const& source,
+		std::map<std::string, std::string> const& tags,
+		resources::ResourceLocation* location)
+		: Resource(name, namesp, kObjectTilesetType, source, tags, location)
+	{
+	}
+
+	void ObjectTilesetResource::create(resources::DataStreamPtr data,
+		resources::ResourceManager*)
+	{
+		// Composite, refused if handed bytes. The rule is the sector one
+		// stated again: a record that declares dependencies declares no file,
+		// so a stream arriving here means the content came in by a door this
+		// resource was not told about (#1134).
+		if (data)
+			throw resources::ResourceException(this,
+				"is composite and was handed a data stream; its text comes from "
+				"its `Content` dependency and from nowhere else");
+
+		if (!hasDependentResource(kTilesetContentDependency))
+			throw resources::ResourceException(this,
+				"has no `Content` text dependency, so it has nothing to parse");
+
+		auto content = std::dynamic_pointer_cast<resources::TextFileResource>(
+			getDependentResource(kTilesetContentDependency));
+		if (!content)
+			throw resources::ResourceException(this,
+				"its `Content` dependency is not a `TextFile`");
+
+		// The object loader takes no source name: its refusals name the tile
+		// at fault - a cell outside the sheet, two sprites claiming one cell,
+		// a drawn size that does not fit the image - and never the file the
+		// text was written in. The resource's own name still reaches the
+		// author, because `ResourceException` prefixes the message with it.
+		mTileset = AuthoredObjectTileset::loadFromText(content->getText());
+	}
+
+	void ObjectTilesetResource::destroy()
+	{
+		mTileset = AuthoredObjectTileset{};
+	}
+
+	std::shared_ptr<resources::ImageSetResource> objectSheetOf(
+		std::shared_ptr<resources::Resource> const& slot)
+	{
+		auto const tileset = std::dynamic_pointer_cast<ObjectTilesetResource>(slot);
+		if (!tileset) return nullptr;
+		if (!tileset->hasDependentResource(kTilesetImageSetDependency))
+			return nullptr;
+		return std::dynamic_pointer_cast<resources::ImageSetResource>(
+			tileset->getDependentResource(kTilesetImageSetDependency));
+	}
+
+	void refreshTilesetChain(resources::ResourceManager& manager,
+		std::shared_ptr<resources::Resource> const& tileset,
+		std::set<resources::Resource*>& refreshed)
+	{
+		if (!tileset) throw std::runtime_error("no tileset resource to refresh");
+		auto const name = tileset->getQualifiedName();
+		// Which of the two tileset types this is decides which pairing helper
+		// resolves the sheet, and nothing else: from there down the chain is
+		// the same four resources in the same order for both (#1134).
+		std::shared_ptr<resources::ImageSetResource> sheet;
+		if (std::dynamic_pointer_cast<SectorTilesetResource>(tileset))
+			sheet = sectorSheetOf(tileset);
+		else if (std::dynamic_pointer_cast<ObjectTilesetResource>(tileset))
+			sheet = objectSheetOf(tileset);
+		else
+			throw std::runtime_error(name + " is neither a `SectorTileset` nor an "
+				"`ObjectTileset`, so there is no dependency chain to refresh");
+		if (!sheet)
+			throw std::runtime_error(name + " declares no `ImageSet` dependency, so "
+				"its tiles have no pixels to re-read");
+		auto const pixels = sheet->getImage();
+		if (!pixels)
+			throw std::runtime_error(name + " has no Image resource to re-read its "
+				"sheet's pixels from");
+		// Deepest first: the decoded file, then the set that points at it,
+		// then the authored text, then the tileset that parses the text.
+		if (refreshed.insert(pixels.get()).second) manager.refreshResource(pixels);
+		if (refreshed.insert(sheet.get()).second) manager.refreshResource(sheet);
+		auto const content = std::dynamic_pointer_cast<resources::TextFileResource>(
+			tileset->getDependentResource(kTilesetContentDependency));
+		if (content && refreshed.insert(content.get()).second)
+			manager.refreshResource(content);
+		if (refreshed.insert(tileset.get()).second) manager.refreshResource(tileset);
 	}
 }

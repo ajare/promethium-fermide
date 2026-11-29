@@ -28,23 +28,31 @@ struct AtlasRequest {
   bool mandatory{false};
 };
 
-// The pixel sheet behind one held atlas resource (#1133).
+// The pixel sheet behind one held atlas resource (#1133, #1134).
 //
-// The three object-shaped slots hold the `ImageSet` they draw from, so the
-// held resource is the sheet. The Sector slot holds a `SectorTileset` and
-// its sheet is the resource behind the `ImageSet` dependency that tileset
-// names - the tileset says which sheet it is cut from, and this is where
-// that gets read back out.
+// All four World-wide slots hold a tileset now, and a tileset holds no
+// pixels: it names the sheet it is cut from through its `ImageSet`
+// dependency, and this is where that gets read back out. Both tileset
+// types answer here because the question this step asks - "what are the
+// pixels behind this name" - is the same question of either, and both
+// name their sheet the same way. Which slot a given name belongs to is not
+// asked here; the install is where a name in the wrong slot is refused.
 //
-// Returns null for a held resource that is neither, which is the caller's
-// cue to report rather than to carry on with a sheet that is not there.
+// A bare `ImageSet` still resolves to itself, which is what a name that
+// has not been migrated through the tilesets still draws with.
+//
+// Returns null for a held resource with no sheet behind it - a World
+// record, a Furniture catalogue, a tileset declaring no `ImageSet` -
+// which is the caller's cue to report rather than to carry on with a
+// sheet that is not there.
 std::shared_ptr<wp::application::resourcesystem::ImageSetResource>
 sheetOf(wp::application::resourcesystem::ResourcePtr const& held) {
   if (auto const set =
           std::dynamic_pointer_cast<wp::application::resourcesystem::ImageSetResource>(
               held))
     return set;
-  return pf::render::sectorSheetOf(held);
+  if (auto const sheet = pf::render::sectorSheetOf(held)) return sheet;
+  return pf::render::objectSheetOf(held);
 }
 
 }  // namespace
@@ -116,12 +124,20 @@ void MapResources::holdTilesetsFor(wp::application::resourcesystem::ResourcePtr 
   // load that fails partway - a mandatory Objects atlas that never came
   // up - still leaves the sheets that did come up answered for on the
   // rollback that follows.
-  for (auto const& tileset :
-       mManager.getResourcesByType(pf::render::kSectorTilesetType)) {
-    if (holdsTileset(tileset)) continue;
-    if (tileset->getDependentResource(pf::render::kTilesetImageSetDependency) != sheet) continue;
-    mManager.acquireResource(tileset);
-    mTilesets.push_back(tileset);
+  //
+  // Both tileset types are walked. Since #1134 the three object-shaped
+  // slots hold `ObjectTileset`s, and each of those pins its sheet from
+  // scan time exactly as a `SectorTileset` pins its own, so the guard has
+  // to answer for both or the Object, Agent and Furniture sheets stay up
+  // after the Map has finished with them.
+  for (auto const& type : {pf::render::kSectorTilesetType,
+                          pf::render::kObjectTilesetType}) {
+    for (auto const& tileset : mManager.getResourcesByType(type)) {
+      if (holdsTileset(tileset)) continue;
+      if (tileset->getDependentResource(pf::render::kTilesetImageSetDependency) != sheet) continue;
+      mManager.acquireResource(tileset);
+      mTilesets.push_back(tileset);
+    }
   }
 }
 
@@ -199,19 +215,19 @@ void MapResources::loadAtlases() {
       continue;
     }
     // The kind test is on the sheet, not on the held resource, because the
-    // two are not the same thing for the Sector slot: what it holds is a
-    // tileset and what this step needs pixels behind is its `ImageSet`
-    // (#1133). A held resource with no sheet behind it - a World record,
-    // a Furniture catalogue, a tileset declaring no `ImageSet` - is the
-    // same recoverable refusal it always was.
+    // two are not the same thing for a tileset-shaped slot: what it holds
+    // is a tileset and what this step needs pixels behind is its `ImageSet`
+    // (#1133, #1134). A held resource with no sheet behind it - a World
+    // record, a Furniture catalogue, a tileset declaring no `ImageSet` -
+    // is the same recoverable refusal it always was.
     auto const sheet = atlas ? sheetOf(atlas) : nullptr;
     if (!sheet) {
       // Explicit invalid artwork is recoverable.
       if (request.mandatory)
         throw std::runtime_error(
-            "Application atlas must be an ImageSet or a SectorTileset naming one");
+            "Application atlas must be an ImageSet or a tileset naming one");
       reportUnusable(request.name,
-          "is neither an Image set nor a Sector tileset naming an Image set");
+          "is neither an Image set nor a tileset naming an Image set");
       continue;
     }
     sheet->getImage(); // Validate cleanup's dependency before acquisition.

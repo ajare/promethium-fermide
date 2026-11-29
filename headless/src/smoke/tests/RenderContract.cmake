@@ -121,6 +121,10 @@ set(names
     tilesetResource/sectorTilesetResolvesThroughTheResourceManager
     tilesetResource/sectorTilesetReadsNoFileOfItsOwn
     tilesetResource/aTilesetWithoutItsContentDependencyIsRefused
+    objectTilesetResource/everyShippedObjectTilesetResolvesThroughTheResourceManager
+    objectTilesetResource/anObjectTilesetCannotFillTheSectorSlot
+    objectTilesetResource/aSectorTilesetCannotFillAnObjectSlot
+    objectTilesetResource/aRightTypedObjectTilesetWithWrongGeometryIsRefused
     sectorSurfaceDrawContract/everyCellOfANoVariantSectorDrawsItsBaseTile
     sectorSurfaceDrawContract/theRepeatIsAnchoredOnTheSectorFloorLine
     sectorSurfaceDrawContract/aPartialTopLevelIsCroppedAtItsTopNotStretched
@@ -275,8 +279,8 @@ set(names
     atlasInstall/aMissingAtlasLeavesItsSlotEmptyAndReported
     atlasInstall/aBadObjectsAtlasRefusesAMandatoryInstall
     atlasInstall/theParsedRegistryAnswersAndRefuses
-    atlasInstall/theAtlasSetRegistryIsParsedOncePerStack
-    atlasInstall/selectingOneAtlasReReadsOnlyItsOwnTileset
+    atlasInstall/theFourSlotInstallReadsNoRegistryAndNoAuthoredTileset
+    atlasInstall/aSingleSlotInstallReadsNoAuthoredTileset
     atlasInstall/everyShippedAgentPoseTileResolvesInTheInstalledAgentAtlas
     atlasInstall/everyShippedFurnitureTileResolvesInTheInstalledFurnitureAtlas
     atlasInstall/installedSectorSheetsAreKeyedByAtlasName

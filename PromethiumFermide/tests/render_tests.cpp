@@ -491,7 +491,7 @@ void checkCanvasAtlasSelection() {
   require(std::array<std::string, 4>{pushed[0].name, pushed[1].name,
       pushed[2].name, pushed[3].name} == selected,
       "The game did not push the World's four atlas selections");
-  require(pushed[1].name == "ObjectAtlas",
+  require(pushed[1].name == "ObjectAtlasTiles",
       "A fresh World's Objects selection is not what the game pushes: "
       + pushed[1].name);
   require(pushed[1].slot == std::string("Objects"),

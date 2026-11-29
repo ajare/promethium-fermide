@@ -173,6 +173,21 @@ Resources:
               - { name: "human-sitting", x: "128", y: "234", width: "52", height: "86" }
               - { name: "human-standing", x: "0", y: "176", width: "52", height: "144" }
               # END GENERATED
+    # The Agent tileset's authored render semantics, held as text the
+    # resource manager owns (#1134, spec #1129). Named by file, as the
+    # sector one is: the file is the thing a reload re-reads.
+    - type: "TextFile"
+      name: "AgentsNewTilesetYaml"
+      location: "textures/agents-new.tileset.yaml"
+    # The Agent slot's TileSet as a resource (#1134). Same shape as
+    # `SectorAtlasTiles`: no `location`, `Content` is the authored YAML,
+    # `ImageSet` is the sheet its tiles are cut from.
+    - type: "ObjectTileset"
+      name: "AgentAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "AgentsNewTilesetYaml" }
+          - { id: "ImageSet", ref: "AgentAtlas" }
     - type: "Image"
       name: "DoctorFemale1AtlasImage"
       location: "textures/doctor-female-1-320.png"
@@ -295,6 +310,18 @@ Resources:
               - { name: "shuttle-connector", x: "0", y: "960", width: "128", height: "176" }
               - { name: "walkway", x: "0", y: "0", width: "128", height: "24" }
               # END GENERATED
+    # The Objects tileset's authored render semantics, held as text the
+    # resource manager owns (#1134, spec #1129).
+    - type: "TextFile"
+      name: "ObjectsNewTilesetYaml"
+      location: "textures/objects-new.tileset.yaml"
+    # The Objects slot's TileSet as a resource (#1134).
+    - type: "ObjectTileset"
+      name: "ObjectAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "ObjectsNewTilesetYaml" }
+          - { id: "ImageSet", ref: "ObjectAtlas" }
     # The Furniture atlas, sized for the 128x320 World cell (#1016). Its
     # render semantics are authored in
     # resources/textures/furniture-new.tileset.yaml, which also carries the
@@ -330,6 +357,18 @@ Resources:
               - { name: "sofa-M0", x: "256", y: "0", width: "128", height: "320" }
               - { name: "sofa-R0", x: "384", y: "0", width: "128", height: "320" }
               # END GENERATED
+    # The Furniture tileset's authored render semantics, held as text the
+    # resource manager owns (#1134, spec #1129).
+    - type: "TextFile"
+      name: "FurnitureNewTilesetYaml"
+      location: "textures/furniture-new.tileset.yaml"
+    # The Furniture slot's TileSet as a resource (#1134).
+    - type: "ObjectTileset"
+      name: "FurnitureAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "FurnitureNewTilesetYaml" }
+          - { id: "ImageSet", ref: "FurnitureAtlas" }
     - type: "FurnitureCatalogue"
       name: "FurnitureCatalogue"
       location: "test-worlds/furniture.furniture.lua"

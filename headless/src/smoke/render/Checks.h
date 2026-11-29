@@ -42,6 +42,9 @@ namespace render_smoke
 	// The Sector TileSet is a resource the manager resolves, parses and
 	// rebuilds without touching a file (#1132, spec #1129).
 	void registerSectorTilesetResource(std::vector<smoke::Check>& checks);
+	// The three object-shaped TileSets are resources too, and the two
+	// tileset types cannot take each other's slots (#1134, spec #1129).
+	void registerObjectTilesetResource(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceDrawContract(std::vector<smoke::Check>& checks);
 	void registerSectorSurfacePerCellResolution(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceBottomClip(std::vector<smoke::Check>& checks);

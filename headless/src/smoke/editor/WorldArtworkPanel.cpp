@@ -50,8 +50,8 @@ namespace editor_smoke
 				require(world != nullptr, "the editor opened no World");
 				auto const shown = panelSelections(*world);
 				std::vector<std::string> const expected{
-					"SectorAtlasTiles", "ObjectAtlas", "AgentAtlas",
-					"FurnitureAtlas" };
+					"SectorAtlasTiles", "ObjectAtlasTiles", "AgentAtlasTiles",
+					"FurnitureAtlasTiles" };
 				require(shown == expected,
 					"a fresh World's artwork panel does not show the canonical sets: "
 					+ shown[0] + ", " + shown[1] + ", " + shown[2] + ", " + shown[3]);
@@ -66,9 +66,9 @@ namespace editor_smoke
 				// what the viewport draws.
 				auto const& runtime = editor::currentDocument()->runtime();
 				require(runtime.sectorImageSetResourceName() == "SectorAtlasTiles"
-					&& runtime.objectImageSetResourceName() == "ObjectAtlas"
-					&& runtime.agentImageSetResourceName() == "AgentAtlas"
-					&& runtime.furnitureImageSetResourceName() == "FurnitureAtlas",
+					&& runtime.objectImageSetResourceName() == "ObjectAtlasTiles"
+					&& runtime.agentImageSetResourceName() == "AgentAtlasTiles"
+					&& runtime.furnitureImageSetResourceName() == "FurnitureAtlasTiles",
 					"the runtime behind the artwork panel reads different sets than the panel shows");
 			} });
 
@@ -82,21 +82,21 @@ namespace editor_smoke
 				// at a custom theme must move that slot's bound read and leave
 				// the other three on the set they came with - the panel reads
 				// the World directly, so a shared write would show up here.
-				world->setObjectImageSetResourceName("StationObjects");
-				require(world->objectImageSetResourceName() == "StationObjects",
+				world->setObjectImageSetResourceName("StationObjectsTiles");
+				require(world->objectImageSetResourceName() == "StationObjectsTiles",
 					"the Objects artwork selection did not reach the World the panel binds to");
 				require(world->sectorImageSetResourceName() == "SectorAtlasTiles",
 					"the Sector selection moved with the Objects one");
-				require(world->agentImageSetResourceName() == "AgentAtlas",
+				require(world->agentImageSetResourceName() == "AgentAtlasTiles",
 					"the Agent selection moved with the Objects one");
-				require(world->furnitureImageSetResourceName() == "FurnitureAtlas",
+				require(world->furnitureImageSetResourceName() == "FurnitureAtlasTiles",
 					"the Furniture selection moved with the Objects one");
 				// And the write is reversible through the same seam, so a
 				// repoint is a selection rather than a one-way edit.
-				world->setObjectImageSetResourceName("ObjectAtlas");
+				world->setObjectImageSetResourceName("ObjectAtlasTiles");
 				require(panelSelections(*world) == std::vector<std::string>{
-						"SectorAtlasTiles", "ObjectAtlas", "AgentAtlas",
-						"FurnitureAtlas" },
+						"SectorAtlasTiles", "ObjectAtlasTiles", "AgentAtlasTiles",
+						"FurnitureAtlasTiles" },
 					"putting the Objects selection back did not restore the four defaults");
 			} });
 	}

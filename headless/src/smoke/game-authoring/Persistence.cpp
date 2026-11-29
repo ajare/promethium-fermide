@@ -69,7 +69,13 @@ void registerGameAuthoringPersistence(std::vector<smoke::Check>& checks)
 			// Author something the reloaded document can be checked against,
 			// all of it through the handle.
 			editThroughHandle(authoring, runtime, 1);
-			authoring.setAgentImageSetResourceName("agents.tiles.lua");
+			// Named as a tileset, which is what the Agent slot keys by since
+			// #1134. A name that does not already carry the `Tiles` suffix is
+			// read as the tileset beside it, so naming the slot a bare sheet
+			// here would come back suffixed and this check would be asserting
+			// the migration rather than the round trip it is about. The
+			// migration has its own checks in the persistence suite.
+			authoring.setAgentImageSetResourceName("AgentAtlasTiles");
 
 			auto const document = fixture.directory / "authored.world.yaml";
 			authoring.saveTo(document.string());
@@ -89,7 +95,7 @@ void registerGameAuthoringPersistence(std::vector<smoke::Check>& checks)
 				"the reloaded document lost the World name");
 			require(reloaded->getNumSectors() == runtime.world().getNumSectors(),
 				"the reloaded document has a different Sector count than the live World");
-			require(reloaded->agentImageSetResourceName() == "agents.tiles.lua",
+			require(reloaded->agentImageSetResourceName() == "AgentAtlasTiles",
 				"the reloaded document lost the Agent image set Resource name");
 		} });
 

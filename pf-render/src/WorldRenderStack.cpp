@@ -256,9 +256,12 @@ namespace
 			core::setCatalogResourceResolver(mCatalogResolver);
 
 			mAtlases.sector = requireTileset(mAtlases.sectorName);
-			mAtlases.objects = requireImageSet(mAtlases.objectName);
-			mAtlases.agent = requireImageSet("AgentAtlas");
-			mAtlases.furniture = requireImageSet("FurnitureAtlas");
+			// All four slots take up a tileset now, and each takes up the one its
+			// own slot names rather than a sheet named here (#1134). The pixel
+			// sheets come along as each tileset's `ImageSet` dependency.
+			mAtlases.objects = requireObjectTileset(mAtlases.objectName);
+			mAtlases.agent = requireObjectTileset(mAtlases.agentName);
+			mAtlases.furniture = requireObjectTileset(mAtlases.furnitureName);
 			installAtlasDefinitions(/*objectsAreMandatory=*/ true);
 
 			mScene = mRenderSystem->createScene("Default");
@@ -285,16 +288,16 @@ namespace
 			, mResources(&host.resources)
 			, mScene(host.scene)
 		{
-			mAtlases.objects = requireImageSet(mAtlases.objectName);
+			mAtlases.objects = requireObjectTileset(mAtlases.objectName);
 			installOptionalAtlas(mAtlases.sector, mAtlases.sectorName,
 				mAtlases.sectorDiagnostic,
 				[this](std::string const& n) { return requireTileset(n); });
 			installOptionalAtlas(mAtlases.agent, mAtlases.agentName,
 				mAtlases.agentDiagnostic,
-				[this](std::string const& n) { return requireImageSet(n); });
+				[this](std::string const& n) { return requireObjectTileset(n); });
 			installOptionalAtlas(mAtlases.furniture, mAtlases.furnitureName,
 				mAtlases.furnitureDiagnostic,
-				[this](std::string const& n) { return requireImageSet(n); });
+				[this](std::string const& n) { return requireObjectTileset(n); });
 			installAtlasDefinitions(/*objectsAreMandatory=*/ true);
 		}
 
@@ -490,7 +493,7 @@ namespace
 			return selectImageSet(mAtlases.agentName, mAtlases.agent,
 				mAtlases.agentDiagnostic, name,
 				[this] { installAgentSlotArtwork(); },
-				[this](std::string const& n) { return requireImageSet(n); });
+				[this](std::string const& n) { return requireObjectTileset(n); });
 		}
 
 		std::string selectFurnitureImageSet(std::string const& name)
@@ -498,7 +501,7 @@ namespace
 			return selectImageSet(mAtlases.furnitureName, mAtlases.furniture,
 				mAtlases.furnitureDiagnostic, name,
 				[this] { installFurnitureSlotArtwork(); },
-				[this](std::string const& n) { return requireImageSet(n); });
+				[this](std::string const& n) { return requireObjectTileset(n); });
 		}
 
 		// The fourth atlas selection (#1022). Unlike the other three, a bad
@@ -512,7 +515,7 @@ namespace
 			return selectImageSet(mAtlases.objectName, mAtlases.objects,
 				mAtlases.objectDiagnostic, name,
 				[this] { installObjectSlotArtwork(); },
-				[this](std::string const& n) { return requireImageSet(n); });
+				[this](std::string const& n) { return requireObjectTileset(n); });
 		}
 
 		// Reloads the artwork this stack draws from, off disk, definitions
@@ -599,9 +602,14 @@ namespace
 			if (auto const* sheet = sector.find(mAtlases.sectorName))
 				mAtlases.sectorDiagnostic = sheet->diagnostic;
 			// The three object-shaped slots. They are not Sector sheets and so
-			// are not in that registry: each is one sheet, held by the slot that
-			// draws it. Three of them share one `Image`, so the same resource
-			// turns up in this pass several times. Once is enough.
+			// are not in that registry: each is one tileset, held by the slot
+			// that draws it. Since #1134 each of them is refreshed the same way
+			// a Sector sheet is - through its own dependency chain, deepest
+			// first - because the resource holding the decoded PNG is no
+			// longer the one the slot carries: it sits behind the tileset's
+			// `ImageSet` dependency, two steps down from what the slot names.
+			// One `refreshed` set is shared across the whole pass, so the
+			// sheets that cut from one `Image` cost one read between them.
 			std::set<resources::Resource*> refreshed;
 			struct ReloadableSlot
 			{
@@ -631,28 +639,12 @@ namespace
 					{
 						// Nothing there to refresh; take it up the way a
 						// start-up would.
-						*slot.resource = requireImageSet(*slot.name);
+						*slot.resource = requireObjectTileset(*slot.name);
 					}
 					else
 					{
-						// The `Image` is the resource holding the decoded
-						// PNG, so it goes first: refreshing only the `ImageSet`
-						// would re-read the definitions and leave the pixels
-						// exactly as they were.
-						auto const imageSet = std::dynamic_pointer_cast<
-							resources::ImageSetResource>(*slot.resource);
-						if (imageSet)
-						{
-							auto const pixels = imageSet->getImage();
-							if (pixels && refreshed.insert(pixels.get()).second)
-							{
-								mResources->refreshResource(pixels);
-							}
-						}
-						if (refreshed.insert(slot.resource->get()).second)
-						{
-							mResources->refreshResource(*slot.resource);
-						}
+						pf::render::refreshTilesetChain(*mResources, *slot.resource,
+							refreshed);
 					}
 				}
 				catch (std::exception const& error)
@@ -752,16 +744,6 @@ namespace
 				loadSlot);
 		}
 
-		// A mandatory viewport atlas. Anything that is not a loadable ImageSet
-		// fails the whole startup rather than leaving a canvas half-drawn.
-		// The take-up itself is the shared one the Sector sheet holdings run
-		// too, so the two cannot drift apart on how a refusal is cleaned up
-		// (#1097).
-		resources::ResourcePtr requireImageSet(std::string const& name)
-		{
-			return pf::render::loadImageSet(*mResources, name);
-		}
-
 		// The Sector slot's take-up: one `SectorTileset`, and nothing else
 		// (#1133). The pixel sheet is not taken up here as a separate
 		// resource - the tileset's `ImageSet` dependency is created and
@@ -772,6 +754,20 @@ namespace
 		resources::ResourcePtr requireTileset(std::string const& name)
 		{
 			return pf::render::loadSectorTileset(*mResources, name);
+		}
+
+		// The take-up for the three object-shaped slots: one `ObjectTileset`,
+		// and nothing else (#1134). Same shape as the Sector slot's, and the
+		// same reason - the slot names the tileset that says what its tiles
+		// mean, and the sheet those tiles are cut from comes along as the
+		// tileset's own `ImageSet` dependency. Pointing one of these slots at
+		// a `SectorTileset`, or at a bare `ImageSet`, is refused here at the
+		// take-up and again at the install by the cast, which is the type
+		// mismatch the ticket asks for: there is no field on either resource
+		// that could be compared to find the difference.
+		resources::ResourcePtr requireObjectTileset(std::string const& name)
+		{
+			return pf::render::loadObjectTileset(*mResources, name);
 		}
 
 		// A host-bound atlas the host can live without. A failure leaves the set
@@ -843,10 +839,30 @@ namespace
 			// has one sheet, so its slot is its texture.
 			if (textureKind == WorldDrawList::Texture::SectorAtlas)
 				return sectorSheetTexture(sectorSheet);
-			auto set = std::dynamic_pointer_cast<resources::ImageSetResource>(
-				textureKind == WorldDrawList::Texture::AgentAtlas ? mAtlases.agent
-					: textureKind == WorldDrawList::Texture::FurnitureAtlas ? mAtlases.furniture : mAtlases.objects);
-			return set->getImage()->getMppResource();
+			// The three object-shaped slots hold a tileset, not a sheet, so the
+			// pixels have to be resolved out of the tileset's `ImageSet`
+			// dependency before a texture is asked for - the same step the
+			// Sector slot goes through, with the other tileset type (#1134).
+			return objectPixels(textureKind == WorldDrawList::Texture::AgentAtlas
+				? mAtlases.agent
+				: textureKind == WorldDrawList::Texture::FurnitureAtlas
+					? mAtlases.furniture
+					: mAtlases.objects);
+		}
+
+		// The pixels behind what one object-shaped slot names (#1134).
+		//
+		// The slot carries an `ObjectTileset`; the decoded PNG sits behind
+		// the `ImageSet` that tileset is paired with. A slot holding nothing,
+		// or a tileset paired with nothing, or a sheet with no decoded image,
+		// answers with nothing, which is the same "no pixels" the caller
+		// already handles for a missing `ImageSet`.
+		static mpp::ResourcePtr objectPixels(
+			resources::ResourcePtr const& slot)
+		{
+			auto const sheet = pf::render::objectSheetOf(slot);
+			if (!sheet || !sheet->getImage()) return {};
+			return sheet->getImage()->getMppResource();
 		}
 
 		// The pixels one `ImageSet` is drawn from, or nothing when there is

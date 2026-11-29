@@ -370,35 +370,12 @@ namespace pf::render
 					throw std::runtime_error(name + " declares no `ImageSet` "
 						"dependency, so the sheet installed under it has no pixels to "
 						"re-read");
-				auto const pixels = sheet->getImage();
-				if (!pixels)
-					throw std::runtime_error(name + " has no Image resource to "
-						"re-read its sheet's pixels from");
-				// The `Image` goes first: it is the resource holding the
-				// decoded file, and the set is re-read over a sheet that is
-				// already current.
-				if (refreshed.insert(pixels.get()).second)
-					manager.refreshResource(pixels);
-				manager.refreshResource(sheet);
-				// Then the authored side, deepest first. The tileset re-parses
-				// whatever its `Content` `TextFile` is holding at the moment it
-				// is created, so the text has to be re-read before the tileset
-				// is refreshed; refreshing the tileset over a stale `TextFile`
-				// would re-parse the bytes that were already there and call the
-				// reload a success.
-				//
-				// This order is written out by hand because the tileset declares
-				// exactly two dependencies and this walk knows both. Reading the
-				// declared list instead of knowing it is #1136; until that lands,
-				// a tileset that grows a third dependency has to have this list
-				// grown with it.
-				auto const content = std::dynamic_pointer_cast<
-					resources::TextFileResource>(tileset->getDependentResource(
-						kTilesetContentDependency));
-				if (content && refreshed.insert(content.get()).second)
-					manager.refreshResource(content);
-				if (refreshed.insert(resource.get()).second)
-					manager.refreshResource(resource);
+				// The chain itself - `Image`, `ImageSet`, `Content` `TextFile`,
+				// tileset, deepest first - is the shared refresh both tileset
+				// types go through (#1134). The checks above it are this walk's
+				// own: they name the sheet the registry key failed on rather
+				// than the resource, which is what the caller's report needs.
+				refreshTilesetChain(manager, resource, refreshed);
 			}
 			catch (std::exception const& error)
 			{
@@ -470,24 +447,13 @@ namespace pf::render
 			std::move(authored.variantCounts), std::move(authored.overlayNames) };
 	}
 
-	void AtlasInstaller::installObjectSlot(std::string const& setName,
-		AtlasResource const& set, void (*install)(ObjectTileset, TextureId),
+	void AtlasInstaller::installObjectSlot(std::string const& slotName,
+		AtlasResource const& tileset, void (*install)(ObjectTileset, TextureId),
 		std::string& diagnostic, bool mandatory, bool enforceObjectContract)
 	{
 		ObjectTileset tiles;
 		std::string error;
-		try
-		{
-			auto const atlas = installAtlasArtwork(setName, set,
-				AtlasAuthoredFormat::ObjectTiles);
-			tiles.width = atlas.width;
-			tiles.height = atlas.height;
-			tiles.sprites = atlas.tiles;
-			tiles.declaresRenderSemantics = atlas.declaresRenderSemantics;
-			// So do the variant counts, because a derived sprite says nothing
-			// about the base that declared it (#1053).
-			tiles.variantCounts = atlas.variantCounts;
-		}
+		try { tiles = buildObjectTileset(slotName, tileset); }
 		catch (std::exception const& exception) { error = exception.what(); }
 		if (enforceObjectContract && tiles.declaresRenderSemantics && error.empty())
 			// The contract asks two questions of one map: whether the
@@ -497,8 +463,11 @@ namespace pf::render
 			// the tileset authored it - and whether the drawn size and
 			// render offset that pairing carries are the ones the object
 			// renderer draws at, which come from the tileset unchanged
-			// (#1022, #1128).
-			error = checkObjectAtlasContract(setName, tiles.sprites);
+			// (#1022, #1128). Both questions are still asked, and still
+			// answered from the installed artwork, after the move onto the
+			// tileset resource: what changed is where the semantics came
+			// from, not what they are checked against.
+			error = checkObjectAtlasContract(slotName, tiles.sprites);
 		// A set that cannot carry the object geometry is not installed at
 		// all. Installing it and reporting the problem afterwards would
 		// still draw a Door's artwork outside the Door's collision, which
@@ -508,6 +477,77 @@ namespace pf::render
 		install(std::move(tiles), kInstalledAtlasTexture);
 		if (!error.empty() && (mandatory || diagnostic.empty())) diagnostic = error;
 		if (mandatory && !error.empty()) throw std::runtime_error(error);
+	}
+
+	// The object-shaped half of the install, the sibling of
+	// `buildSectorTileset` and built off the same two things that are
+	// already in hand: the authored semantics the resource parsed at create
+	// time, and the decoded pixels sitting behind its `ImageSet` dependency
+	// (#1134).
+	//
+	// No file is opened and no registry is consulted. Before this step the
+	// object slots read their authored tileset off disk through
+	// `atlas-sets.yaml` at install time; now the manifest says which tileset
+	// the slot uses and the tileset says which sheet it belongs to, and both
+	// of those are facts the resource manager already holds.
+	ObjectTileset AtlasInstaller::buildObjectTileset(std::string const& slotName,
+		AtlasResource const& tileset)
+	{
+		// The cast is the type check, and it is the only one. A `SectorTileset`
+		// handed here fails it, and so does a bare `ImageSet`; neither is
+		// refused by comparing a name, a kind, or a shape, because none of
+		// those say what a resource is. A sector set has surfaces, overlays
+		// and boundary strips and no drawn sizes or render offsets at all,
+		// which is why there is nothing on it that could be asked whether it
+		// is an object set (#1134).
+		auto const resource = std::dynamic_pointer_cast<ObjectTilesetResource>(
+			tileset);
+		if (!resource)
+		{
+			// Named on both sides: what the slot wanted, and what the slot was
+			// given. A sector tileset looks like an object tileset from the
+			// outside - same composite shape, same dependency ids - so a
+			// refusal that named only the wanted type would leave someone
+			// comparing fields that do not decide the question (#1134).
+			std::string message = slotName
+				+ " is not an `ObjectTileset` resource, so the object slot has no "
+				"authored render semantics to install";
+			if (tileset)
+				message += " ('" + tileset->getName() + "' is a `"
+					+ tileset->getType() + "`; the two tileset types are not "
+					"interchangeable)";
+			throw std::runtime_error(message);
+		}
+		// The sheet is the resource the tileset's own manifest pairs it with.
+		// It is not inferred from the tileset's name, and a tileset wired to
+		// nothing has no sheet to fall back to and says so.
+		auto const sheet = objectSheetOf(tileset);
+		if (!sheet)
+			throw std::runtime_error(slotName
+				+ " declares no `ImageSet` dependency, so its tiles have no pixels "
+				"to be cut from");
+		int width{}, height{};
+		auto const regions = atlasPixelRegions(*sheet, width, height);
+		auto const& authored = resource->tileset();
+		// The same pairing helper the sector slot goes through, with the
+		// authored side already parsed. The name handed to it is the sheet's,
+		// because both refusals it makes are about the sheet: it is the sheet
+		// that declares a region the tileset never authored, and the sheet
+		// whose image a region escapes. The slot name is what the caller
+		// prefixes.
+		ObjectTileset tiles;
+		tiles.width = width;
+		tiles.height = height;
+		tiles.sprites = installAtlasTiles(authored.sprites, regions, width, height,
+			sheet->getQualifiedName());
+		// The variant counts travel with the artwork because a derived `-Vn`
+		// sprite says nothing about the base that declared it (#1053), and the
+		// declaration of whether the set states its own render semantics
+		// travels because it is the thing that makes the Objects contract
+		// askable at all (#1022).
+		tiles.variantCounts = authored.variantCounts;
+		tiles.declaresRenderSemantics = authored.declaresRenderSemantics;
+		return tiles;
 	}
 
 	// The sector-shaped half of the install, shared by the two ways a Sector
@@ -531,9 +571,21 @@ namespace pf::render
 		auto const resource = std::dynamic_pointer_cast<SectorTilesetResource>(
 			tileset);
 		if (!resource)
-			throw std::runtime_error(slotName
+		{
+			// The refusal names both what was wanted and what arrived, because
+			// the two tileset types look alike from outside - same composite
+			// shape, same dependency ids - and a message that only said "wrong
+			// type" would leave someone hunting for which resource was wired
+			// where (#1134).
+			std::string message = slotName
 				+ " is not a `SectorTileset` resource, so the Sector slot has no "
-				"authored render semantics to install");
+				"authored render semantics to install";
+			if (tileset)
+				message += " ('" + tileset->getName() + "' is a `"
+					+ tileset->getType() + "`; the two tileset types are not "
+					"interchangeable)";
+			throw std::runtime_error(message);
+		}
 		// The sheet is not inferred from the tileset's name, and no registry is
 		// consulted to find one. It is the resource the tileset's own manifest
 		// pairs it with, which means a tileset wired to nothing has no sheet to

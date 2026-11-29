@@ -878,15 +878,16 @@ namespace core
 		// written before the selections existed reads with the artwork it read
 		// then under the name it read then.
 		//
-		// The Sector slot is the odd one since #1133: it names the sector
-		// *tileset* rather than the pixel sheet, because the tileset is the
-		// thing that says what a tile means and it names the sheet it is cut
-		// from as its own dependency. The other three still name their sheet
-		// directly until #1134 moves them.
+		// All four name a tileset resource now, not a pixel sheet. The Sector
+		// slot was moved first (#1133) and the other three follow it (#1134):
+		// each names the tileset that says what its tiles mean, and that tileset
+		// names the sheet its tiles are cut from as its own `ImageSet`
+		// dependency. The persisted keys still say `ImageSet` - renaming them
+		// is #1142 - so the field names lag what they hold by one step.
 		std::string mSectorImageSetResourceName{ "SectorAtlasTiles" };
-		std::string mObjectImageSetResourceName{"ObjectAtlas"};
-		std::string mAgentImageSetResourceName{"AgentAtlas"};
-		std::string mFurnitureImageSetResourceName{"FurnitureAtlas"};
+		std::string mObjectImageSetResourceName{ "ObjectAtlasTiles" };
+		std::string mAgentImageSetResourceName{ "AgentAtlasTiles" };
+		std::string mFurnitureImageSetResourceName{ "FurnitureAtlasTiles" };
 		std::vector<FurnitureInstance> mFurniture;
 		uint64_t mNextFurnitureId{ 1 };
 		struct MovementGoal
