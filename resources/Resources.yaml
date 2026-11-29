@@ -17,6 +17,31 @@ Resources:
           Images:
             Image:
               - { name: "corridor", x: "0", y: "0", width: "128", height: "320" }
+    # The version 1 sector TileSet's authored render semantics, held as
+    # text the resource manager owns (#1135, spec #1129).
+    #
+    # Named by file, not by the theme that uses it. This file backs one
+    # custom theme today, but the name says which file a reload re-reads
+    # rather than which atlas is reading it, which is the rule that makes
+    # the shared object TileSet further down this manifest work at all.
+    - type: "TextFile"
+      name: "SectorsTilesetYaml"
+      location: "textures/sectors.tileset.yaml"
+    # The Station theme's Sector TileSet as a resource (#1135). Same shape
+    # as `SectorAtlasTiles`: no `location` of its own, `Content` is the
+    # authored YAML, `ImageSet` is the sheet its tiles are cut from.
+    #
+    # The theme keeps the version 1 authored format. The resource type is
+    # the same one the version 2 canonical set uses - the version is a
+    # fact about the file, not about the resource - so this record is the
+    # proof that a v1 set parses under the new type with nothing
+    # re-authored.
+    - type: "SectorTileset"
+      name: "StationAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "SectorsTilesetYaml" }
+          - { id: "ImageSet", ref: "StationAtlas" }
     # The Sector atlas, sized for the 128x320 World cell (#1017). Its
     # render semantics are authored in
     # resources/textures/sectors-new.tileset.yaml: ten full-cell
@@ -209,6 +234,25 @@ Resources:
               - { name: "human-lying", x: "418", y: "203", width: "181", height: "53" }
               - { name: "human-crouching", x: "185", y: "142", width: "85", height: "114" }
               - { name: "human-crawling", x: "277", y: "169", width: "142", height: "87" }
+    # The version 1 object TileSet's authored render semantics, held as
+    # text the resource manager owns (#1135, spec #1129).
+    #
+    # This is the shared one. Two custom themes - this sheet and
+    # `StationFurnitureAtlas` - are authored against the same object
+    # vocabulary, so they read the same file, and the file is named for
+    # itself rather than for either theme. Naming it after one of them
+    # would make the other's dependency a lie, and would mean two reads of
+    # one file on disk.
+    - type: "TextFile"
+      name: "ObjectsTilesetYaml"
+      location: "textures/objects.tileset.yaml"
+    # The Doctor theme's object TileSet as a resource (#1135).
+    - type: "ObjectTileset"
+      name: "DoctorFemale1AtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "ObjectsTilesetYaml" }
+          - { id: "ImageSet", ref: "DoctorFemale1Atlas" }
     - type: "Image"
       name: "StationFurnitureAtlasImage"
       location: "textures/station-furniture-320.png"
@@ -243,6 +287,19 @@ Resources:
               - { name: "sofa-R0", x: "128", y: "320", width: "128", height: "320" }
               - { name: "desk-L0", x: "256", y: "320", width: "128", height: "320" }
               - { name: "desk-R0", x: "384", y: "320", width: "128", height: "320" }
+    # The Station furniture theme's object TileSet as a resource (#1135).
+    #
+    # Its `Content` is the same `ObjectsTilesetYaml` the Doctor theme
+    # reads. The resource manager resolves a dependency by name into the
+    # one instance it holds under that name, so both tilesets reach one
+    # `TextFile` and one parse of one file - which is the whole reason the
+    # text is a resource of its own rather than text each tileset read.
+    - type: "ObjectTileset"
+      name: "StationFurnitureAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "ObjectsTilesetYaml" }
+          - { id: "ImageSet", ref: "StationFurnitureAtlas" }
     # The Objects atlas, sized for the 128x320 World cell (#1014). Its
     # render semantics - render offset and drawn size - are authored
     # in resources/textures/objects-new.tileset.yaml, and the pixel regions

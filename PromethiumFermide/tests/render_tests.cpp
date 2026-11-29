@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <yaml-cpp/yaml.h>
@@ -407,25 +408,43 @@ void checkSectorTilesetResourceIsRegistered(std::filesystem::path const& directo
       });
   manager.addResourceLocation("Directory", directory.string(), "Resources.yaml");
   manager.scanLocations();
-  auto const registered = manager.getResourcesByType(pf::render::kSectorTilesetType);
-  require(registered.size() == 1,
+  // The shipped manifest declares one `SectorTileset` per sector-shaped
+  // atlas: the canonical `SectorAtlasTiles` and, since #1135, the
+  // `StationAtlasTiles` a custom theme selects. What this check owns is
+  // that the game registered the type at all, so the answer is asserted
+  // as the set of names rather than as a count of one - how many sector
+  // themes ship is a manifest fact that moves on its own, and a count
+  // would have to be edited every time one does while saying nothing new
+  // about registration.
+  std::set<std::string> registered;
+  for (auto const& resource : manager.getResourcesByType(pf::render::kSectorTilesetType))
+    registered.insert(resource->getName());
+  std::ostringstream listed;
+  for (auto const& name : registered) listed << "`" << name << "` ";
+  require(registered == std::set<std::string>{ "SectorAtlasTiles",
+      "StationAtlasTiles" },
       "The application's resource types registered " + std::to_string(registered.size())
-          + " `" + pf::render::kSectorTilesetType + "` resources; the shipped "
-            "manifest declares exactly one");
-  auto resource = manager.acquireResource("SectorAtlasTiles");
-  require(resource != nullptr,
-      "The game's resource manager acquired no `SectorAtlasTiles` resource");
-  manager.createResource(resource);
-  manager.loadResource(resource);
-  auto tileset = std::dynamic_pointer_cast<pf::render::SectorTilesetResource>(resource);
-  require(tileset != nullptr,
-      "The shipped Sector TileSet record is not a `SectorTilesetResource`");
-  require(!tileset->tileset().tiles.empty(),
-      "The shipped Sector TileSet parsed no tiles from its `Content` dependency");
-  require(tileset->hasDependentResource(pf::render::kTilesetImageSetDependency),
-      "The shipped Sector TileSet declares no `ImageSet` dependency, so nothing "
-        "pairs it with the sheet it draws from");
-  manager.releaseResource(resource);
+          + " `" + pf::render::kSectorTilesetType + "` resources (" + listed.str()
+          + "); the shipped manifest declares `SectorAtlasTiles` and "
+            "`StationAtlasTiles`");
+  for (auto const& name : registered) {
+    auto resource = manager.acquireResource(name);
+    require(resource != nullptr,
+        "The game's resource manager acquired no `" + name + "` resource");
+    manager.createResource(resource);
+    manager.loadResource(resource);
+    auto tileset = std::dynamic_pointer_cast<pf::render::SectorTilesetResource>(
+        resource);
+    require(tileset != nullptr,
+        "The shipped `" + name + "` record is not a `SectorTilesetResource`");
+    require(!tileset->tileset().tiles.empty(),
+        "The shipped `" + name + "` TileSet parsed no tiles from its `Content` "
+            "dependency");
+    require(tileset->hasDependentResource(pf::render::kTilesetImageSetDependency),
+        "The shipped `" + name + "` TileSet declares no `ImageSet` dependency, so "
+            "nothing pairs it with the sheet it draws from");
+    manager.releaseResource(resource);
+  }
 }
 // The game's canvas selection path (#1026). The World owns which atlas
 // fills each of the four viewport slots; the game owns handing all four of

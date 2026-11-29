@@ -125,6 +125,11 @@ set(names
     objectTilesetResource/anObjectTilesetCannotFillTheSectorSlot
     objectTilesetResource/aSectorTilesetCannotFillAnObjectSlot
     objectTilesetResource/aRightTypedObjectTilesetWithWrongGeometryIsRefused
+    customThemeTilesets/everyCustomThemeTilesetResolvesThroughTheResourceManager
+    customThemeTilesets/theSharedTilesetTextIsOneInstanceAcrossBothThemes
+    customThemeTilesets/theVersionOneTilesetsKeepTheirMeaningUnderTheNewTypes
+    customThemeTilesets/bothCustomThemeAtlasesDrawWhenSelected
+    customThemeTilesets/aViewportSlotSwitchesBetweenADefaultAtlasAndAThemedAtlas
     sectorSurfaceDrawContract/everyCellOfANoVariantSectorDrawsItsBaseTile
     sectorSurfaceDrawContract/theRepeatIsAnchoredOnTheSectorFloorLine
     sectorSurfaceDrawContract/aPartialTopLevelIsCroppedAtItsTopNotStretched

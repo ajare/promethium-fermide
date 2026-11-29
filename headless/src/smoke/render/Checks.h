@@ -45,6 +45,10 @@ namespace render_smoke
 	// The three object-shaped TileSets are resources too, and the two
 	// tileset types cannot take each other's slots (#1134, spec #1129).
 	void registerObjectTilesetResource(std::vector<smoke::Check>& checks);
+	// The three custom-theme atlases are tileset resources, two of them
+	// reading one shared `TextFile`, and each viewport slot switches
+	// between its default atlas and a themed one (#1135, spec #1129).
+	void registerCustomThemeTilesets(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceDrawContract(std::vector<smoke::Check>& checks);
 	void registerSectorSurfacePerCellResolution(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceBottomClip(std::vector<smoke::Check>& checks);
