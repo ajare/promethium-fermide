@@ -1,0 +1,126 @@
+// The Sector TileSet as a resource (#1132, spec #1129).
+//
+// There are two interesting things this file does, and one of them is the
+// absence of the third.
+//
+// The first is where the bytes come from. `create()` is handed a data
+// stream by the manager and refuses it: a tileset record declares no file,
+// so there is nothing for the manager to have read on its behalf, and a
+// resource that could be fed content two ways is a resource with two
+// answers to where it came from. The text arrives through the `Content`
+// dependency, which the manager has already created by the time this runs.
+//
+// The second is that the parse is not this class's work. `AuthoredSector-
+// Tileset::loadFromText()` is the loader - the same one a check reads the
+// authored file through, and the one that owns every refusal (#1131). What
+// this class adds to a refusal is a name: the resource's own, passed as
+// the loader's `source`, because the resource is the thing that read the
+// text and is therefore the thing an author should be told to go and look
+// at.
+//
+// The third thing is the one that is missing. Nothing here opens a file.
+// Not for the tileset, not for the sheet, not to check that something
+// exists first. The renderer used to open the tileset file itself, which
+// is why the resource manager could not see it, list it, reload it or type
+// it. A resource that reads its own bytes is a resource that has stepped
+// back outside the system that exists to hand it bytes, so the absence is
+// the point and is checked for as one (#1132).
+
+#include "TilesetResources.h"
+
+#include <memory>
+#include <utility>
+
+#include <willpower/application/resourcesystem/ResourceManager.h>
+#include <willpower/application/resourcesystem/ResourceExceptions.h>
+#include <willpower/application/resourcesystem/ResourceFactory.h>
+#include <willpower/application/resourcesystem/TextFileResource.h>
+
+namespace pf::render
+{
+	namespace
+	{
+		namespace resources = wp::application::resourcesystem;
+
+		// The manifest type name to class binding. One template, one line of
+		// registration per type, and nothing held by the factory but the
+		// name it was registered under - the same shape every other project
+		// resource uses.
+		template <typename ResourceType>
+		class Factory final : public resources::ResourceFactory
+		{
+		public:
+			explicit Factory(std::string type) : ResourceFactory(std::move(type)) {}
+
+			resources::Resource* createResource(std::string const& name,
+				std::string const& namesp, std::string const& source,
+				std::map<std::string, std::string> const& tags,
+				resources::ResourceLocation* location) override
+			{
+				return new ResourceType(name, namesp, source, tags, location);
+			}
+		};
+	}
+
+	SectorTilesetResource::SectorTilesetResource(std::string const& name,
+		std::string const& namesp, std::string const& source,
+		std::map<std::string, std::string> const& tags,
+		resources::ResourceLocation* location)
+		: Resource(name, namesp, kSectorTilesetType, source, tags, location)
+	{
+	}
+
+	void SectorTilesetResource::create(resources::DataStreamPtr data,
+		resources::ResourceManager*)
+	{
+		// Composite, and checked as composite. The manager forces a
+		// composite record's source empty, so a stream reaching here means
+		// the record grew a `location` while still declaring dependencies,
+		// and the content it carries is content this resource was not told
+		// to read. Refused rather than ignored: an ignored stream is a second
+		// source of truth that nobody has to notice in order to be wrong.
+		if (data)
+			throw resources::ResourceException(this,
+				"is composite and was handed a data stream; its text comes from "
+				"its `Content` dependency and from nowhere else");
+
+		if (!hasDependentResource(kTilesetContentDependency))
+			throw resources::ResourceException(this,
+				"has no `Content` text dependency, so it has nothing to parse");
+
+		auto content = std::dynamic_pointer_cast<resources::TextFileResource>(
+			getDependentResource(kTilesetContentDependency));
+		if (!content)
+			throw resources::ResourceException(this,
+				"its `Content` dependency is not a `TextFile`");
+
+		// The loader validates. Unsupported version, bad dimensions, a tile
+		// outside the sheet, a version 2 file that declares boundary strips:
+		// all of them throw here, and the throw propagates out through the
+		// acquire/create/load pair the caller is standing in, which is the
+		// same recoverable path a throwing image decode already takes. No
+		// validity flag and no error accessor are added for it, because the
+		// refusal is not this resource's to remember.
+		//
+		// `getQualifiedName()` is passed as the loader's source so a refusal
+		// names the resource the author declared rather than a file the text
+		// never came from.
+		mTileset = AuthoredSectorTileset::loadFromText(content->getText(),
+			getQualifiedName());
+	}
+
+	void SectorTilesetResource::destroy()
+	{
+		// Back to the empty set, so a destroyed resource holds no tiles
+		// rather than the last ones it read. A caller that reaches a
+		// destroyed tileset should find nothing, not something stale that
+		// looks like it loaded.
+		mTileset = AuthoredSectorTileset{};
+	}
+
+	void registerTilesetResourceTypes(resources::ResourceManager& manager)
+	{
+		manager.addResourceFactory(new Factory<SectorTilesetResource>(
+			kSectorTilesetType));
+	}
+}

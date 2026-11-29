@@ -62,6 +62,7 @@ add_library(pf-render STATIC
     src/AtlasInstall.cpp
     src/SectorSheetHoldings.cpp
     src/SectorTileset.cpp
+    src/TilesetResources.cpp
     src/ObjectTileset.cpp
     src/TileArtwork.cpp
     src/AuthoredTileGrid.cpp

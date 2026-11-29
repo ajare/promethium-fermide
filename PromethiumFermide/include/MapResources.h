@@ -35,8 +35,26 @@ class PF_APPLICATION_API MapResources final {
   // the surface every Layer of the World draws, and the last thing still
   // standing when the World comes down.
   std::vector<HeldAtlas> mAtlases;
+  // The tilesets taken up beside the sheets they describe, in acquisition
+  // order.
+  //
+  // A composite resource acquires what it depends on the moment the
+  // manifest is scanned, long before any Map exists. A SectorTileset that
+  // names the Sector sheet therefore holds that sheet from scan onward,
+  // and a MapUnload on its own could never put it down: the release would
+  // leave the scan-time reference standing and the sheet would stay loaded
+  // with the World gone. This guard takes the same acquisition the tileset
+  // got at scan time and hands it back with the rest of the map's artwork,
+  // so the sheet's lifetime keeps following the Map and not the manifest
+  // (#1132).
+  std::vector<wp::application::resourcesystem::ResourcePtr> mTilesets;
 
   bool holdsAtlas(std::string const& name) const;
+  bool holdsTileset(wp::application::resourcesystem::ResourcePtr const& tileset) const;
+  // Takes up every tileset that draws from this sheet, so that the pin the
+  // manifest scan put on it has an owner that can give it back.
+  void holdTilesetsFor(wp::application::resourcesystem::ResourcePtr const& sheet);
+  void releaseTilesets();
   void reportUnusable(std::string const& name, std::string const& reason) const;
 
 public:

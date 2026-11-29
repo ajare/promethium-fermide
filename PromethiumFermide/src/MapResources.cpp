@@ -10,6 +10,8 @@
 #include "Map.h"
 #include "MapResources.h"
 
+#include "TilesetResources.h"
+
 namespace pf::application {
 
 namespace {
@@ -68,6 +70,54 @@ bool MapResources::holdsAtlas(std::string const& name) const {
   for (auto const& held : mAtlases)
     if (held.name == name) return true;
   return false;
+}
+
+bool MapResources::holdsTileset(
+    wp::application::resourcesystem::ResourcePtr const& tileset) const {
+  for (auto const& held : mTilesets)
+    if (held == tileset) return true;
+  return false;
+}
+
+void MapResources::holdTilesetsFor(wp::application::resourcesystem::ResourcePtr const& sheet) {
+  // A tileset resource is composite, and the manager gives a composite
+  // resource its dependencies the moment the manifest is scanned. That
+  // acquisition has no owner that ever gives it back, so a SectorTileset
+  // naming the Sector sheet keeps that sheet loaded from scan until the
+  // manager dies - which is not what a World that has finished with its
+  // artwork asked for (#1132).
+  //
+  // This guard answers for the pin by holding it too. Releasing the
+  // tileset releases the sheet it pins, so the sheet goes down with the
+  // Map exactly as it did before the tileset existed. Only the sheet this
+  // guard has actually taken up is covered: a tileset describing some
+  // other sheet is nobody's business here, and keeps its own pin.
+  //
+  // It runs per sheet rather than once at the end of the load step, so a
+  // load that fails partway - a mandatory Objects atlas that never came
+  // up - still leaves the sheets that did come up answered for on the
+  // rollback that follows.
+  for (auto const& tileset :
+       mManager.getResourcesByType(pf::render::kSectorTilesetType)) {
+    if (holdsTileset(tileset)) continue;
+    if (tileset->getDependentResource(pf::render::kTilesetImageSetDependency) != sheet) continue;
+    mManager.acquireResource(tileset);
+    mTilesets.push_back(tileset);
+  }
+}
+
+void MapResources::releaseTilesets() {
+  // Given back before the sheets, so the release walks the pin off the
+  // sheet while the guard still holds its own acquisition of that sheet
+  // and can release it second-hand a moment later.
+  for (auto it = mTilesets.rbegin(); it != mTilesets.rend(); ++it) {
+    if (!*it) continue;
+    // Moved out before anything can throw, so a release that fails cannot
+    // leave the same acquisition standing to be released a second time.
+    auto tileset = std::move(*it);
+    mManager.releaseResource(tileset);
+  }
+  mTilesets.clear();
 }
 
 void MapResources::reportUnusable(std::string const& name,
@@ -139,6 +189,9 @@ void MapResources::loadAtlases() {
     atlas->getImage(); // Validate cleanup's dependency before acquisition.
     mManager.acquireResource(atlas);
     mAtlases.push_back({request.name, atlas});
+    // Answer for the tileset's scan-time pin as soon as the sheet is up,
+    // so a rollback from here on can put the sheet down (#1132).
+    holdTilesetsFor(atlas);
     try {
       mManager.createResource(atlas);
       mManager.loadResource(atlas);
@@ -158,6 +211,7 @@ void MapResources::loadAtlases() {
 }
 
 void MapResources::unload() {
+  releaseTilesets();
   for (auto it = mAtlases.rbegin(); it != mAtlases.rend(); ++it) {
     if (!it->atlas) continue;
     // Moved out before anything can throw, so a release that fails cannot

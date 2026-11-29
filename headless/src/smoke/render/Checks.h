@@ -39,6 +39,9 @@ namespace render_smoke
 	void registerSectorAtlas(std::vector<smoke::Check>& checks);
 	// The authored tileset loaders take text as well as a path (#1131).
 	void registerTilesetLoaders(std::vector<smoke::Check>& checks);
+	// The Sector TileSet is a resource the manager resolves, parses and
+	// rebuilds without touching a file (#1132, spec #1129).
+	void registerSectorTilesetResource(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceDrawContract(std::vector<smoke::Check>& checks);
 	void registerSectorSurfacePerCellResolution(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceBottomClip(std::vector<smoke::Check>& checks);

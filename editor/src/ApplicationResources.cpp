@@ -1,5 +1,6 @@
 #include "ApplicationResources.h"
 #include "Map.h"
+#include "TilesetResources.h"
 
 #include <filesystem>
 #include <stdexcept>
@@ -206,6 +207,12 @@ void WorldResource::destroy()
 void registerApplicationResourceTypes(resources::ResourceManager& manager)
 {
 	pf::application::registerMapResourceTypes(manager);
+	// The tileset resource classes live in the render module with the code
+	// that draws from them, and arrive through their own registration entry
+	// point: pf-render owns the classes, this function owns the decision to
+	// register them, and no dependency runs from the renderer back down to
+	// the application's resource module (#1132).
+	pf::render::registerTilesetResourceTypes(manager);
 	manager.addResourceFactory(new Factory<LuaScriptResource>("LuaScript"));
 	manager.addResourceFactory(new Factory<AgentTypeResource>("AgentType"));
 	manager.addResourceFactory(new Factory<AgentTagRegistryResource>(

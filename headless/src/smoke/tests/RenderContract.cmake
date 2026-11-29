@@ -112,6 +112,15 @@ set(names
     sectorAtlasNew/loaderRefusesVariantsWrittenOnTheFile
     sectorAtlasNew/loaderRefusesVariantFamiliesInTheOldFormat
     sectorAtlasNew/anOlderAtlasStillBorrowsForATypeItHasNoTileFor
+    tilesetLoaders/sectorTextFormReadsWhatTheFileFormReads
+    tilesetLoaders/objectTextFormReadsWhatTheFileFormReads
+    tilesetLoaders/versionOneContentParsesThroughTheTextForm
+    tilesetLoaders/bothFormsRefuseTheSameWay
+    tilesetLoaders/theFileFormNamesItsFileAndTheTextFormNamesNothing
+    tilesetLoaders/theTextFormNamesTheSourceItIsGiven
+    tilesetResource/sectorTilesetResolvesThroughTheResourceManager
+    tilesetResource/sectorTilesetReadsNoFileOfItsOwn
+    tilesetResource/aTilesetWithoutItsContentDependencyIsRefused
     sectorSurfaceDrawContract/everyCellOfANoVariantSectorDrawsItsBaseTile
     sectorSurfaceDrawContract/theRepeatIsAnchoredOnTheSectorFloorLine
     sectorSurfaceDrawContract/aPartialTopLevelIsCroppedAtItsTopNotStretched

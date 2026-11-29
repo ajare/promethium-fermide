@@ -105,6 +105,31 @@ Resources:
               - { name: "windowframe-TR", x: "1408", y: "960", width: "128", height: "320" }
               - { name: "windowframe-TS", x: "1024", y: "960", width: "128", height: "320" }
               # END GENERATED
+    # The Sector TileSet's authored render semantics, held as text the
+    # resource manager owns (#1132, spec #1129).
+    #
+    # Named by file rather than by consumer. The file is the thing a reload
+    # re-reads, and one tileset file can back more than one atlas, so
+    # naming it after either of them would break the sharing.
+    - type: "TextFile"
+      name: "SectorsNewTilesetYaml"
+      location: "textures/sectors-new.tileset.yaml"
+    # The Sector TileSet as a resource (#1132).
+    #
+    # This record declares no `location`, and that is the design rather
+    # than an omission. A record with dependencies is composite: the
+    # manager gives it no file and no data stream, and everything it reads
+    # arrives through the two dependencies named here. `Content` is the
+    # authored YAML above; `ImageSet` is the sheet its tiles are cut from.
+    # The tileset opens nothing itself, so reloading the text reloads the
+    # tileset, and the pairing below is enforced by the resource manager
+    # rather than hoped for by a registry file.
+    - type: "SectorTileset"
+      name: "SectorAtlasTiles"
+      DependentResources:
+        DependentResource:
+          - { id: "Content", ref: "SectorsNewTilesetYaml" }
+          - { id: "ImageSet", ref: "SectorAtlas" }
     # The Agent atlas, sized for the 128x320 World cell (#1018). Its
     # render semantics are authored in
     # resources/textures/agents-new.tileset.yaml: four appearances, each

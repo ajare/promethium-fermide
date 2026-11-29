@@ -41,6 +41,11 @@
 #include "WorldViewportZoom.h"
 #include "SectorTileset.h"
 #include "ObjectTileset.h"
+// The Sector TileSet as a resource (#1132). Included for its type and
+// dependency-name constants rather than for its class, because what this
+// test asserts is that the game's own registration puts that type in the
+// game's own resource manager.
+#include "TilesetResources.h"
 
 namespace {
 namespace app = pf::application::render;
@@ -375,6 +380,52 @@ void checkAtlasReload(std::filesystem::path const& directory) {
       manager.destroyResources({resource, image});
     }
   }
+}
+// The application's own resource types include the Sector TileSet (#1132).
+//
+// The render smoke module proves the tileset resolves through a manager
+// built with the render module's own registration call. Only this test can
+// prove the wiring one level out: that `registerApplicationResourceTypes()`
+// - the function the editor and the play state build their resource
+// manager with - puts the sector-tileset type in that manager, and that
+// the shipped manifest's record comes back as a live, parsed tileset when
+// it is asked for by name over the real shipped resources.
+//
+// Nothing here restates the smoke checks. This is the one assertion the
+// render module cannot make for itself, because the render module does not
+// own the decision to register.
+void checkSectorTilesetResourceIsRegistered(std::filesystem::path const& directory) {
+  using namespace wp::application::resourcesystem;
+  wp::Logger logger;
+  mpp::Logger renderLogger;
+  mpp::ResourceManager renderResources(nullptr, &renderLogger);
+  ResourceManager manager(nullptr, &renderResources, nullptr, &logger);
+  registerApplicationResourceTypes(manager);
+  manager.addResourceLocationFactory("Directory",
+      [&logger](std::string const& path, std::string const& definition) -> ResourceLocation* {
+        return new DirectoryResourceLocation(&logger, path, definition);
+      });
+  manager.addResourceLocation("Directory", directory.string(), "Resources.yaml");
+  manager.scanLocations();
+  auto const registered = manager.getResourcesByType(pf::render::kSectorTilesetType);
+  require(registered.size() == 1,
+      "The application's resource types registered " + std::to_string(registered.size())
+          + " `" + pf::render::kSectorTilesetType + "` resources; the shipped "
+            "manifest declares exactly one");
+  auto resource = manager.acquireResource("SectorAtlasTiles");
+  require(resource != nullptr,
+      "The game's resource manager acquired no `SectorAtlasTiles` resource");
+  manager.createResource(resource);
+  manager.loadResource(resource);
+  auto tileset = std::dynamic_pointer_cast<pf::render::SectorTilesetResource>(resource);
+  require(tileset != nullptr,
+      "The shipped Sector TileSet record is not a `SectorTilesetResource`");
+  require(!tileset->tileset().tiles.empty(),
+      "The shipped Sector TileSet parsed no tiles from its `Content` dependency");
+  require(tileset->hasDependentResource(pf::render::kTilesetImageSetDependency),
+      "The shipped Sector TileSet declares no `ImageSet` dependency, so nothing "
+        "pairs it with the sheet it draws from");
+  manager.releaseResource(resource);
 }
 // The game's canvas selection path (#1026). The World owns which atlas
 // fills each of the four viewport slots; the game owns handing all four of
@@ -1328,6 +1379,7 @@ int main(int argc, char** argv) {
     auto atlas = installAtlases(directory);
     checkFurnitureCatalogueReload(directory);
     checkAtlasReload(directory);
+    checkSectorTilesetResourceIsRegistered(directory);
     checkStagedMap(directory);
     checkCanvasAtlasSelection();
     checkAtlasSelectionWithoutRenderStack();
