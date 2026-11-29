@@ -14,6 +14,7 @@
 #include <willpower/application/resourcesystem/ImageSetResource.h>
 #include <willpower/application/resourcesystem/Resource.h>
 #include <willpower/application/resourcesystem/ResourceManager.h>
+#include "TilesetResources.h"
 
 namespace pf::render
 {
@@ -47,6 +48,31 @@ namespace pf::render
 		return resource;
 	}
 
+	resources::ResourcePtr loadSectorTileset(resources::ResourceManager& manager,
+		std::string const& name)
+	{
+		auto resource = manager.acquireResource(name);
+		if (!std::dynamic_pointer_cast<SectorTilesetResource>(resource))
+		{
+			// Handed back before the throw, for the same reason `loadImageSet`
+			// hands back: a resource this stack cannot draw with must not stay
+			// acquired with nothing left to release it.
+			manager.releaseResource(resource);
+			throw std::runtime_error(name + " is not a SectorTileset resource");
+		}
+		try
+		{
+			manager.createResource(resource);
+			manager.loadResource(resource);
+		}
+		catch (...)
+		{
+			manager.releaseResource(resource);
+			throw;
+		}
+		return resource;
+	}
+
 	resources::ResourcePtr SectorSheetHoldings::hold(Manager& manager,
 		std::string const& name)
 	{
@@ -56,7 +82,14 @@ namespace pf::render
 		// nothing recorded, and nothing recorded without a resource behind it
 		// is a sheet a later release would try to hand back that was never
 		// picked up.
-		auto resource = loadImageSet(manager, name);
+		//
+		// What is taken up is the `SectorTileset` the registry keys the sheet
+		// by, not the `ImageSet` the pixels sit in (#1133). The tileset is
+		// what the name names now, and holding it holds the sheet with it -
+		// the `ImageSet` is one of its dependencies, acquired and loaded with
+		// it - so the pixels stay up for exactly as long as this holding does
+		// and no longer.
+		auto resource = loadSectorTileset(manager, name);
 		mHeld.emplace(name, resource);
 		return resource;
 	}

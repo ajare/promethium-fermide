@@ -85,12 +85,13 @@ namespace pf::render
 		std::set<std::string> overlayNames;
 	};
 
-	// The atlas name the viewport's Sector slot carries when nothing has
+	// The tileset resource the viewport's Sector slot carries when nothing has
 	// selected another, and the name the default Sector sheet installs
-	// under (#1087). Named once so the slot's default and the nameless
-	// install cannot come to mean two different names, which would leave
-	// the draw path looking for a sheet nothing ever installed.
-	inline constexpr char const* kDefaultSectorAtlasName{ "SectorAtlas" };
+	// under (#1087, renamed for the tileset resource in #1133). Named once
+	// so the slot's default and the nameless install cannot come to mean two
+	// different names, which would leave the draw path looking for a sheet
+	// nothing ever installed.
+	inline constexpr char const* kDefaultSectorTilesetName{ "SectorAtlasTiles" };
 
 	// The four viewport atlas slots as the shared renderer holds them: which
 	// resource each slot is named for, what is loaded behind it, and the
@@ -99,9 +100,15 @@ namespace pf::render
 	// A slot with an empty diagnostic installed cleanly; a non-empty one holds
 	// the reason it did not, which the host reports and the canvas draws as
 	// magenta.
+	//
+	// The Sector slot is named for a `SectorTileset` resource and holds one;
+	// its pixel sheet comes out of that resource's `ImageSet` dependency
+	// rather than being the thing the slot carries (#1133). The three
+	// object-shaped slots still name their `ImageSet` directly (#1134 moves
+	// them).
 	struct ViewportAtlasSlots
 	{
-		std::string sectorName{ kDefaultSectorAtlasName };
+		std::string sectorName{ kDefaultSectorTilesetName };
 		std::string objectName{ "ObjectAtlas" };
 		std::string agentName{ "AgentAtlas" };
 		std::string furnitureName{ "FurnitureAtlas" };
@@ -367,23 +374,33 @@ namespace pf::render
 			AtlasResource const& set, void (*install)(ObjectTileset, TextureId),
 			std::string& diagnostic, bool mandatory, bool enforceObjectContract);
 
-		// Installs one sector-shaped atlas into the Sector tileset, splitting
-		// the manifest's `boundary-` prefixed names out into the tileset's own
-		// boundary map the way the install convention says they are kept.
-		void installSectorSlot(std::string const& setName, AtlasResource const& set,
-			std::string& diagnostic);
-
-		// Installs one sector-shaped atlas under `setName` without taking the
-		// drawn sheet from whoever holds it.
+		// Installs the Sector slot from a tileset resource (#1133).
 		//
-		// The same pairing `installSectorSlot` does, through the same
-		// `installAtlasArtwork` call, against the same registry - the only
-		// difference is which half of the registry it writes. The sheet goes
-		// in resolvable by name without becoming the drawn one, which is the
-		// shape a reload of a sheet that is not on screen writes through
-		// (#1091, ADR 0026).
-		void installSectorSheet(std::string const& setName, AtlasResource const& set,
-			std::string& diagnostic);
+		// `tileset` is the `SectorTileset` the slot names. The pixel sheet is
+		// not an argument: it comes out of that resource's `ImageSet`
+		// dependency, which is the pairing the manifest declares. The install
+		// pairs the tileset's render semantics against the sheet's regions and
+		// splits the `boundary-` prefixed names out into the tileset's own
+		// boundary map the way the install convention says they are kept.
+		//
+		// Anything that is not a `SectorTileset`, a tileset that declares no
+		// `ImageSet`, and a pairing the sheet refuses are all the same shape
+		// here: an empty sheet installed under the name and the reason left in
+		// `diagnostic`, which paints magenta and can be fixed. There is no
+		// fallback lookup behind any of them.
+		void installSectorSlot(std::string const& slotName,
+			AtlasResource const& tileset, std::string& diagnostic);
+
+		// Installs one sector-shaped tileset under `slotName` without taking
+		// the drawn sheet from whoever holds it.
+		//
+		// The same pairing `installSectorSlot` does, from the same resource
+		// and the same `ImageSet` dependency - the only difference is which
+		// half of the registry it writes. The sheet goes in resolvable by name
+		// without becoming the drawn one, which is the shape a reload of a
+		// sheet that is not on screen writes through (#1091, ADR 0026).
+		void installSectorSheet(std::string const& slotName,
+			AtlasResource const& tileset, std::string& diagnostic);
 
 		// Installs an empty Sector sheet under `setName`, beside the sheet the
 		// draw path draws (#1096).
@@ -423,15 +440,15 @@ namespace pf::render
 		// Returns whether the sheet was written. The refusal text is left in
 		// `diagnostic` either way, so the caller reports the same reason it
 		// would have reported had the write gone in.
-		bool reloadSectorSlot(std::string const& setName, AtlasResource const& set,
-			std::string& diagnostic);
+		bool reloadSectorSlot(std::string const& slotName,
+			AtlasResource const& tileset, std::string& diagnostic);
 
 		// The reload shape of `installSectorSheet`: builds first, writes the
 		// sheet alongside the drawn one only when the pairing came back, and
 		// leaves the sheet already held under that name untouched when it did
 		// not (#1095).
-		bool reloadSectorSheet(std::string const& setName, AtlasResource const& set,
-			std::string& diagnostic);
+		bool reloadSectorSheet(std::string const& slotName,
+			AtlasResource const& tileset, std::string& diagnostic);
 
 		// Installs the four viewport atlases as the tilesets the producers
 		// read, which is what a stack does at start-up. A selection change is
@@ -465,17 +482,22 @@ namespace pf::render
 
 	private:
 		// The sector-shaped half of the install, shared by the two ways a
-		// Sector sheet goes into the registry (#1091, ADR 0026).
+		// Sector sheet goes into the registry (#1091, ADR 0026, retyped onto
+		// the tileset resource in #1133).
 		//
 		// Building it apart from installing it is the point: every Sector
 		// sheet must be paired from the artwork the same way, or the same
 		// atlas would look different depending on which path put it on
 		// screen. Only the registry write differs.
 		//
-		// Throws whatever `installAtlasArtwork` throws; the callers catch it
-		// into their diagnostic.
-		SectorTileset buildSectorTileset(std::string const& setName,
-			AtlasResource const& set);
+		// Reads no files. The authored semantics are already parsed and held
+		// by the resource, and the pixels are already decoded behind the
+		// `ImageSet` dependency, so the pairing is made from what is in hand.
+		//
+		// Throws whatever a broken pairing throws; the callers catch it into
+		// their diagnostic.
+		SectorTileset buildSectorTileset(std::string const& slotName,
+			AtlasResource const& tileset);
 
 		// The registry, parsed on first use and shared by every install this
 		// installer makes.

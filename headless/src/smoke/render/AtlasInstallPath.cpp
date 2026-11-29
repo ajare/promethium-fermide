@@ -39,6 +39,7 @@
 #include "SectorSheetHoldings.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
+#include "TilesetResources.h"
 #include "UISettings.h"
 #include "WorldDrawSegments.h"
 #include "WorldRenderSlotAllocator.h"
@@ -60,6 +61,7 @@
 #include <willpower/application/resourcesystem/DirectoryResourceLocation.h>
 #include <willpower/application/resourcesystem/ImageResource.h>
 #include <willpower/application/resourcesystem/ImageSetResource.h>
+#include <willpower/application/resourcesystem/TextFileResource.h>
 #include <willpower/application/resourcesystem/ResourceManager.h>
 #include <willpower/common/Logger.h>
 #include <yaml-cpp/yaml.h>
@@ -85,6 +87,12 @@ namespace
 {
 	using smoke::require;
 	namespace resources = wp::application::resourcesystem;
+
+	// A `SectorTileset` the staging writes with its `Content` text and no
+	// `ImageSet` - a pairing broken on purpose, so a check can install it
+	// and read the refusal rather than trusting the message text (#1133).
+	// Nothing names it in a slot, so it stays inert until asked for.
+	inline constexpr char const* kUnpairedSectorTiles{ "UnpairedSectorTiles" };
 
 	std::string readFile(std::filesystem::path const& path)
 	{
@@ -127,8 +135,52 @@ namespace
 		std::string location;
 		// For an `ImageSet`, the `Image` resource it cuts its regions from.
 		std::string imageReference;
+		// Every dependency the record declares, as (id, ref) pairs in the
+		// order written. A `SectorTileset` declares two of these - `Content`
+		// and `ImageSet` - and both are needed to find the tileset that goes
+		// with an atlas (#1133).
+		std::vector<std::pair<std::string, std::string>> dependencies;
 		AtlasPixelRegions regions;
 	};
+
+	// The `DependentResource` entries one record declares, as (id, ref)
+	// pairs. The manifest writes a single dependency as a bare map and
+	// several as a sequence, and yaml-cpp reads those two spellings as two
+	// different node shapes, so both are read here rather than one being
+	// quietly dropped - a tileset staged with only half its dependencies is
+	// a tileset that resolves to no sheet.
+	std::vector<std::pair<std::string, std::string>> dependenciesOf(
+		YAML::Node const& resource)
+	{
+		std::vector<std::pair<std::string, std::string>> out;
+		if (!resource["DependentResources"]) return out;
+		auto const dependency = resource["DependentResources"]["DependentResource"];
+		if (dependency.IsMap())
+		{
+			if (dependency["id"] && dependency["ref"])
+				out.emplace_back(dependency["id"].as<std::string>(),
+					dependency["ref"].as<std::string>());
+		}
+		else if (dependency.IsSequence())
+		{
+			for (auto const& entry : dependency)
+				if (entry.IsMap() && entry["id"] && entry["ref"])
+					out.emplace_back(entry["id"].as<std::string>(),
+						entry["ref"].as<std::string>());
+		}
+		return out;
+	}
+
+	// The ref a record declares under one dependency id, or the empty string
+	// when it declares none under that id.
+	std::string dependencyRef(
+		std::vector<std::pair<std::string, std::string>> const& dependencies,
+		std::string const& id)
+	{
+		for (auto const& [depId, ref] : dependencies)
+			if (depId == id) return ref;
+		return {};
+	}
 
 	// Every resource the application asset manifest registers, keyed by name.
 	// Each field is guarded on its own because a yaml-cpp node that was never
@@ -146,12 +198,8 @@ namespace
 			entry.type = resource["type"].as<std::string>();
 			if (resource["location"])
 				entry.location = resource["location"].as<std::string>();
-			if (auto const dependencies = resource["DependentResources"])
-			{
-				auto const dependency = dependencies["DependentResource"];
-				if (dependency.IsMap() && dependency["ref"])
-					entry.imageReference = dependency["ref"].as<std::string>();
-			}
+			entry.dependencies = dependenciesOf(resource);
+			entry.imageReference = dependencyRef(entry.dependencies, "Image");
 			if (auto const definitions = resource["Definitions"])
 				if (auto const definition = definitions["Definition"])
 					if (auto const images = definition["Images"])
@@ -270,6 +318,11 @@ namespace
 				});
 			mManager->addResourceLocation("Directory", mDirectory.string(),
 				"Resources.yaml");
+			// The tileset resource type is the application's, not the vendored
+			// manager's, so a manager that is to hand out a `SectorTileset` has
+			// to be told about it the same way the application's own
+			// `registerApplicationResourceTypes()` does (#1132).
+			pf::render::registerTilesetResourceTypes(*mManager);
 			mManager->scanLocations();
 		}
 
@@ -296,6 +349,33 @@ namespace
 			}
 			require(std::dynamic_pointer_cast<resources::ImageSetResource>(resource)
 				!= nullptr, "'" + name + "' did not load as an ImageSet resource");
+			return resource;
+		}
+
+		// Creates and loads one registered `SectorTileset`, the way the
+		// render stack's own `requireTileset` does (#1133). The sheet it is
+		// paired with comes along with it: the manager creates and loads a
+		// composite resource's dependencies, so a tileset loaded here has
+		// its `ImageSet` - and that set's decoded `Image` - behind it.
+		resources::ResourcePtr loadTileset(std::string const& name)
+		{
+			auto resource = mManager->acquireResource(name);
+			require(resource != nullptr,
+				"The resource manager acquired no '" + name + "' resource");
+			mAcquired.push_back(resource);
+			try
+			{
+				mManager->createResource(resource);
+				mManager->loadResource(resource);
+			}
+			catch (std::exception const& error)
+			{
+				throw std::runtime_error("Could not load the tileset '" + name
+					+ "': " + error.what());
+			}
+			require(std::dynamic_pointer_cast<pf::render::SectorTilesetResource>(
+				resource) != nullptr,
+				"'" + name + "' did not load as a SectorTileset resource");
 			return resource;
 		}
 
@@ -425,6 +505,65 @@ namespace
 				imagesNeeded.insert(atlas->second.imageReference);
 			}
 
+			// The Sector slot names a `SectorTileset` resource, not the sheet,
+			// so a staged sector atlas has to bring its tileset along (#1133).
+			//
+			// Where the shipped manifest already declares a tileset for the
+			// sheet, that shipped record is cloned as it stands and its
+			// `Content` `TextFile` with it. Where it does not - the custom
+			// theme sheets gain their tileset records in #1135 - the pair is
+			// written here from the registry entry that says which authored
+			// file carries that sheet's semantics, so the staged manifest
+			// declares the same pairing the check installs through rather
+			// than the check hoping the install finds one somewhere else.
+			//
+			// Keyed by atlas name, because that is the name every caller here
+			// passes; the tileset's own name is what staging worked out.
+			struct SectorTilesetPair
+			{
+				std::string tileset;
+				std::string content;
+				// True when neither record ships yet and both are written here.
+				bool synthesized{ false };
+			};
+			std::map<std::string, SectorTilesetPair> sectorTilesets;
+			std::set<std::string> tilesetsToClone;
+			std::set<std::string> tilesetTextsToClone;
+			std::size_t synthesizedTilesets{ 0 };
+			for (auto const& name : wanted)
+			{
+				if (registry.at(name).kind != "sector") continue;
+				SectorTilesetPair pair;
+				pair.tileset = name + "Tiles";
+				for (auto const& entry : entries)
+				{
+					if (entry.second.type != pf::render::kSectorTilesetType) continue;
+					if (dependencyRef(entry.second.dependencies,
+						pf::render::kTilesetImageSetDependency) != name) continue;
+					pair.tileset = entry.first;
+					pair.content = dependencyRef(entry.second.dependencies,
+						pf::render::kTilesetContentDependency);
+					require(!pair.content.empty(), "The shipped '" + entry.first
+						+ "' `SectorTileset` pairs " + name + " but declares no "
+						"`Content` dependency, so the staged manifest cannot carry the "
+						"same pairing");
+					break;
+				}
+				if (pair.content.empty())
+				{
+					pair.synthesized = true;
+					pair.content = pair.tileset + "Yaml";
+					++synthesizedTilesets;
+				}
+				else
+				{
+					tilesetsToClone.insert(pair.tileset);
+					tilesetTextsToClone.insert(pair.content);
+				}
+				mSectorTilesets.emplace(name, pair.tileset);
+				sectorTilesets.emplace(name, std::move(pair));
+			}
+
 			auto staged = YAML::Node(YAML::NodeType::Map);
 			auto records = YAML::Node(YAML::NodeType::Sequence);
 			std::set<std::string> stagedAtlases;
@@ -445,10 +584,71 @@ namespace
 				}
 				else if (type == "Image" && imagesNeeded.count(name))
 					records.push_back(YAML::Clone(resource));
+				else if (type == pf::render::kSectorTilesetType
+					&& tilesetsToClone.count(name))
+					records.push_back(YAML::Clone(resource));
+				else if (type == "TextFile" && tilesetTextsToClone.count(name))
+					records.push_back(YAML::Clone(resource));
 			}
 			require(stagedAtlases == wanted, "Staging dropped an atlas: asked for "
 				+ std::to_string(wanted.size()) + ", staged "
 				+ std::to_string(stagedAtlases.size()));
+			require(tilesetsToClone.size() + synthesizedTilesets
+				== sectorTilesets.size(), "Staging dropped a sector tileset: "
+				+ std::to_string(sectorTilesets.size()) + " sector atlases were asked "
+				"for and " + std::to_string(tilesetsToClone.size()) + " shipped plus "
+				+ std::to_string(synthesizedTilesets) + " synthesized came back, so a "
+				"Sector slot would be staged with nothing named for it");
+
+			// The pairs no shipped record covers, written in the shape the
+			// loader reads: a `TextFile` naming the authored file, and a
+			// `SectorTileset` naming that text as its `Content` and the sheet
+			// as its `ImageSet` (#1132's shape, #1133's use).
+			for (auto const& [atlas, pair] : sectorTilesets)
+			{
+				if (!pair.synthesized) continue;
+				auto text = YAML::Node(YAML::NodeType::Map);
+				text["type"] = "TextFile";
+				text["name"] = pair.content;
+				text["location"] = registry.at(atlas).tileset;
+				records.push_back(text);
+				auto tileset = YAML::Node(YAML::NodeType::Map);
+				tileset["type"] = pf::render::kSectorTilesetType;
+				tileset["name"] = pair.tileset;
+				auto dependencies = YAML::Node(YAML::NodeType::Sequence);
+				auto content = YAML::Node(YAML::NodeType::Map);
+				content["id"] = pf::render::kTilesetContentDependency;
+				content["ref"] = pair.content;
+				dependencies.push_back(content);
+				auto imageSet = YAML::Node(YAML::NodeType::Map);
+				imageSet["id"] = pf::render::kTilesetImageSetDependency;
+				imageSet["ref"] = atlas;
+				dependencies.push_back(imageSet);
+				tileset["DependentResources"]["DependentResource"] = dependencies;
+				records.push_back(tileset);
+			}
+			// The deliberately broken pairing, written against the same
+			// authored file so it parses, and left with no `ImageSet` to cut
+			// from (#1133).
+			if (!sectorTilesets.empty())
+			{
+				auto const& borrowedAtlas = sectorTilesets.begin()->first;
+				auto text = YAML::Node(YAML::NodeType::Map);
+				text["type"] = "TextFile";
+				text["name"] = std::string(kUnpairedSectorTiles) + "Yaml";
+				text["location"] = registry.at(borrowedAtlas).tileset;
+				records.push_back(text);
+				auto tileset = YAML::Node(YAML::NodeType::Map);
+				tileset["type"] = pf::render::kSectorTilesetType;
+				tileset["name"] = kUnpairedSectorTiles;
+				auto dependencies = YAML::Node(YAML::NodeType::Sequence);
+				auto content = YAML::Node(YAML::NodeType::Map);
+				content["id"] = pf::render::kTilesetContentDependency;
+				content["ref"] = std::string(kUnpairedSectorTiles) + "Yaml";
+				dependencies.push_back(content);
+				tileset["DependentResources"]["DependentResource"] = dependencies;
+				records.push_back(tileset);
+			}
 			staged["Resources"]["Resource"] = records;
 
 			std::filesystem::create_directories(mDirectory);
@@ -478,7 +678,35 @@ namespace
 			return mResources->load(name);
 		}
 
+		// The `SectorTileset` resource staged for one sector atlas, which is
+		// what the Sector slot names (#1133). `atlas` is the sheet's name -
+		// the name every other call here uses - and the tileset beside it is
+		// resolved from what staging worked out, so a check never has to
+		// know the tileset's name in order to ask for it.
+		resources::ResourcePtr loadSector(std::string const& atlas) const
+		{
+			return mResources->loadTileset(sectorSlotName(atlas));
+		}
+
+		// The name the Sector slot keys the sheet for `atlas` by: the
+		// tileset resource's own name (#1133).
+		std::string sectorSlotName(std::string const& atlas) const
+		{
+			auto const found = mSectorTilesets.find(atlas);
+			require(found != mSectorTilesets.end(), "No sector tileset was staged "
+				"for '" + atlas + "', so the Sector slot has no name to key it "
+				"under");
+			return found->second;
+		}
+
 		resources::ResourceManager& manager() const { return mResources->manager(); }
+
+		// The staged `SectorTileset` that declares no `ImageSet`: pixels no
+		// install can reach (#1133).
+		resources::ResourcePtr loadUnpairedSector() const
+		{
+			return mResources->loadTileset(kUnpairedSectorTiles);
+		}
 
 		// The staged directory. A reload check has to reach into it and change
 		// a staged image file, because the thing being proven is that the
@@ -487,6 +715,9 @@ namespace
 
 	private:
 		std::filesystem::path mDirectory;
+		// Kept from the constructor so `loadSector` and `sectorSlotName` can
+		// answer which tileset resource stands for which sheet.
+		std::map<std::string, std::string> mSectorTilesets;
 		mutable std::unique_ptr<ResourceManagerOver> mResources;
 	};
 
@@ -790,11 +1021,16 @@ namespace
 				added["height"] = "16";
 				regions.push_back(added);
 			} };
-		auto const set = staged.load("SectorAtlas");
+		auto const set = staged.loadSector("SectorAtlas");
 
 		pf::render::AtlasInstaller installer;
-		auto const refusal = installRefusal(installer, "SectorAtlas", set,
-			pf::render::AtlasAuthoredFormat::SectorTiles);
+		// Driven through the slot install the application runs, not through
+		// the generic artwork install: since #1133 the Sector pairing happens
+		// in `buildSectorTileset`, and a refusal that only the generic path
+		// can produce would be reporting on a path nothing takes.
+		std::string refusal;
+		installer.installSectorSlot(staged.sectorSlotName("SectorAtlas"), set,
+			refusal);
 		require(!refusal.empty(), "The manifest gained a tile its authored "
 			"tileset never defines and the install accepted it, so a tile with no "
 			"declared visual extent would have been installed");
@@ -807,7 +1043,7 @@ namespace
 		// rather than only being visible to whoever called the helper. A
 		// refusal nobody reports is a refusal that still renders.
 		pf::render::ViewportAtlasSlots slots;
-		slots.sectorName = "SectorAtlas";
+		slots.sectorName = staged.sectorSlotName("SectorAtlas");
 		slots.sector = set;
 		pf::render::AtlasInstaller{}.installAll(slots,
 			/*objectsAreMandatory=*/ false);
@@ -894,8 +1130,8 @@ namespace
 		StagedAtlasDirectory& staged)
 	{
 		pf::render::ViewportAtlasSlots slots;
-		slots.sectorName = "SectorAtlas";
-		slots.sector = staged.load(slots.sectorName);
+		slots.sectorName = staged.sectorSlotName("SectorAtlas");
+		slots.sector = staged.loadSector("SectorAtlas");
 		slots.objectName = "ObjectAtlas";
 		slots.objects = staged.load(slots.objectName);
 		slots.agentName = "AgentAtlas";
@@ -1053,13 +1289,18 @@ namespace
 		slots.objects = staged.load(slots.objectName);
 		// The other three slots name atlases but carry no loaded resource,
 		// which is what a failed `requireImageSet` leaves behind.
-		slots.sectorName = "SectorAtlas";
+		slots.sectorName = "SectorAtlasTiles";
 		slots.agentName = "AgentAtlas";
 		slots.furnitureName = "FurnitureAtlas";
 		pf::render::AtlasInstaller{}.installAll(slots,
 			/*objectsAreMandatory=*/ false);
 
-		require(slots.sectorDiagnostic.find("not an installed ImageSet")
+		// The Sector slot's empty case reads differently from the other three:
+		// it names a tileset resource, so what a failed load leaves behind is
+		// not a tileset at all, and the install says so (#1133). The shape of
+		// the report - the slot says what is missing and draws nothing - is the
+		// same as the sheet-shaped slots'.
+		require(slots.sectorDiagnostic.find("not a `SectorTileset` resource")
 			!= std::string::npos, "An empty Sector slot reported: '"
 			+ slots.sectorDiagnostic + "'");
 		require(slots.agentDiagnostic.find("not an installed ImageSet")
@@ -1261,14 +1502,25 @@ namespace
 			"parsed atlas-sets.yaml " + std::to_string(reads.registryParses)
 			+ " time(s). Four atlases asking which tileset they use is four "
 			"lookups in one parsed registry, not four reads of the file (#1035).");
-		require(reads.tilesetLoads == kViewportAtlases.size(), "The four-slot install "
-			"read " + std::to_string(reads.tilesetLoads) + " authored tilesets; "
-			"four slots read one each, so anything else means a slot installed "
-			"twice or not at all");
+		require(reads.tilesetLoads == kViewportAtlases.size() - 1,
+			"The four-slot install read " + std::to_string(reads.tilesetLoads)
+			+ " authored tilesets; three slots read one each, and the Sector slot "
+			"reads none because its authored semantics come in through its "
+			"`SectorTileset` resource, which the resource manager has already "
+			"loaded by the time the install runs (#1133). Anything else means a "
+			"slot installed twice or not at all");
 		for (auto const& name : kViewportAtlases)
-			require(tilesetLoadsFor(reads, name) == 1, name + "'s authored tileset "
-				"was read " + std::to_string(tilesetLoadsFor(reads, name))
-				+ " time(s) by one four-slot install");
+		{
+			// The Sector slot's authored file is read by the tileset resource's
+			// loader, not by the install, so the install's own counter stays at
+			// zero for it (#1133). #1140 deletes these counters; until then the
+			// asymmetry is the fact being asserted.
+			auto const expected = name == "SectorAtlas" ? 0 : 1;
+			require(tilesetLoadsFor(reads, name) == expected, name + "'s authored "
+				"tileset was read " + std::to_string(tilesetLoadsFor(reads, name))
+				+ " time(s) by one four-slot install, expected "
+				+ std::to_string(expected));
+		}
 
 		// A second pass over the same stack - what re-selecting every slot
 		// amounts to - still does not go back to the registry. The tilesets
@@ -1279,10 +1531,10 @@ namespace
 			"over the same installer took the parse count to "
 			+ std::to_string(installer.reads().registryParses)
 			+ "; the registry is parsed once per stack, not once per pass (#1035).");
-		require(installer.reads().tilesetLoads == kViewportAtlases.size() * 2,
+		require(installer.reads().tilesetLoads == (kViewportAtlases.size() - 1) * 2,
 			"Two four-slot passes read " + std::to_string(installer.reads().tilesetLoads)
-			+ " authored tilesets between them; two passes over four slots read "
-			"eight, so one of them is not doing what it says");
+			+ " authored tilesets between them; two passes over the three "
+			"file-reading slots read six, so one of them is not doing what it says");
 	}
 
 	// ------------------------------------------------------------------
@@ -1308,12 +1560,14 @@ namespace
 		pf::render::AtlasInstaller installer;
 		installer.installAll(slots, /*objectsAreMandatory=*/ true);
 		auto const baseline = installer.reads();
-		require(baseline.registryParses == 1 && baseline.tilesetLoads == 4,
+		require(baseline.registryParses == 1 && baseline.tilesetLoads == 3,
 			"The starting four-slot pass read "
 			+ std::to_string(baseline.registryParses) + " registry file(s) and "
 			+ std::to_string(baseline.tilesetLoads) + " tileset(s); the selection "
 			"counts below are differences against that, so it has to be the "
-			"four-slot pass first");
+			"four-slot pass first. Three tilesets, not four: the Sector slot "
+			"reads its authored file through its tileset resource, not through "
+			"the install (#1133)");
 
 		// The Agent slot. It is object-shaped and carries no Objects contract
 		// of its own, so the themed Furniture sheet is a legal thing to point
@@ -1341,9 +1595,15 @@ namespace
 			+ std::to_string(tilesetLoadsFor(afterAgent, "StationFurnitureAtlas"))
 			+ " time(s) by the selection that selected it");
 		// The three slots nobody touched keep what the starting pass installed
-		// for them, and were not read again to find out.
-		for (auto const* name : { "SectorAtlas", "ObjectAtlas",
-			"FurnitureAtlas" })
+		// for them, and were not read again to find out. The Sector slot is
+		// the zero here rather than a one: it read nothing in the starting pass
+		// either (#1133).
+		require(tilesetLoadsFor(afterAgent, "SectorAtlas") == 0,
+			"The Sector slot's authored tileset was read "
+			+ std::to_string(tilesetLoadsFor(afterAgent, "SectorAtlas"))
+			+ " time(s) by a selection that changed the Agent slot; the Sector "
+			"install reads no authored file at all (#1133)");
+		for (auto const* name : { "ObjectAtlas", "FurnitureAtlas" })
 			require(tilesetLoadsFor(afterAgent, name) == 1, std::string{ name }
 				+ "'s authored "
 				"tileset was read " + std::to_string(tilesetLoadsFor(afterAgent,
@@ -1356,7 +1616,7 @@ namespace
 
 		// The Sector selection, which is the other-shaped slot.
 		std::string sectorDiagnostic;
-		installer.installSectorSlot("StationAtlas", staged.load("StationAtlas"),
+		installer.installSectorSlot("StationAtlasTiles", staged.loadSector("StationAtlas"),
 			sectorDiagnostic);
 		require(sectorDiagnostic.empty(), "Switching the Sector slot to the "
 			"themed StationAtlas was refused: " + sectorDiagnostic);
@@ -1364,13 +1624,19 @@ namespace
 		require(afterSector.registryParses == 1, "Two selections later the "
 			"registry has been parsed " + std::to_string(afterSector.registryParses)
 			+ " time(s); one stack parses it once (#1035).");
-		require(afterSector.tilesetLoads == baseline.tilesetLoads + 2,
+		require(afterSector.tilesetLoads == baseline.tilesetLoads + 1,
 			"Two single-slot selections read "
 			+ std::to_string(afterSector.tilesetLoads - baseline.tilesetLoads)
-			+ " tilesets beyond the starting pass; two selections read two");
-		require(tilesetLoadsFor(afterSector, "StationAtlas") == 1, "The selected "
-			"StationAtlas was read " + std::to_string(tilesetLoadsFor(afterSector,
-				"StationAtlas")) + " time(s) by the selection that selected it");
+			+ " tilesets beyond the starting pass; the Agent selection read one "
+			"and the Sector selection read none, because the Sector install takes "
+			"its authored semantics from the loaded tileset resource rather "
+			"than from a file (#1133)");
+		require(tilesetLoadsFor(afterSector, "StationAtlas") == 0, "The selected "
+			"StationAtlas's authored tileset was read "
+			+ std::to_string(tilesetLoadsFor(afterSector, "StationAtlas"))
+			+ " time(s) by the selection that selected it; the Sector install "
+			"reads no authored file (#1133). That the selection installed "
+			"anyway is asserted below on the installed surface itself");
 		for (auto const* name : { "ObjectAtlas", "AgentAtlas",
 			"FurnitureAtlas" })
 			require(tilesetLoadsFor(afterSector, name) == 1, std::string{ name }
@@ -1671,12 +1937,12 @@ namespace
 			{ "SectorAtlas", "StationAtlas" } };
 		pf::render::AtlasInstaller installer;
 		std::string sectorDiagnostic;
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			sectorDiagnostic);
 		require(sectorDiagnostic.empty(), "Installing the shipped SectorAtlas "
 			"into the keyed registry was refused: " + sectorDiagnostic);
 		std::string stationDiagnostic;
-		installer.installSectorSlot("StationAtlas", staged.load("StationAtlas"),
+		installer.installSectorSlot("StationAtlasTiles", staged.loadSector("StationAtlas"),
 			stationDiagnostic);
 		require(stationDiagnostic.empty(), "Installing the shipped StationAtlas "
 			"into the keyed registry was refused: " + stationDiagnostic);
@@ -1686,18 +1952,18 @@ namespace
 			"registry holds " + std::to_string(registry.size()) + "; the second "
 			"install displaced the first instead of keying beside it, which is "
 			"what a single installed sheet does (#1087)");
-		auto const* sector = registry.find("SectorAtlas");
-		auto const* station = registry.find("StationAtlas");
+		auto const* sector = registry.find("SectorAtlasTiles");
+		auto const* station = registry.find("StationAtlasTiles");
 		require(sector != nullptr, "The registry resolves no Sector sheet under "
 			"'SectorAtlas' after an install that named it");
 		require(station != nullptr, "The registry resolves no Sector sheet under "
 			"'StationAtlas' after an install that named it");
 		// The identity travels with the sheet: whoever resolves a name is
 		// told which sheet it resolved without asking it a second time.
-		require(sector->name == "SectorAtlas", "The sheet resolved under "
+		require(sector->name == "SectorAtlasTiles", "The sheet resolved under "
 			"'SectorAtlas' names itself '" + sector->name + "', so the identity a "
 			"holder reads back is not the key it was resolved by");
-		require(station->name == "StationAtlas", "The sheet resolved under "
+		require(station->name == "StationAtlasTiles", "The sheet resolved under "
 			"'StationAtlas' names itself '" + station->name + "'");
 		// The two sheets disagree about the family, so one installed sheet
 		// could not answer both of these correctly.
@@ -1746,13 +2012,13 @@ namespace
 		auto& registry = pf::render::sectorSheetRegistry();
 
 		std::string worldDiagnostic;
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			worldDiagnostic);
 		require(worldDiagnostic.empty(), "The World's Sector sheet failed to "
 			"install: " + worldDiagnostic);
 
 		std::string alongsideDiagnostic;
-		installer.installSectorSheet("StationAtlas", staged.load("StationAtlas"),
+		installer.installSectorSheet("StationAtlasTiles", staged.loadSector("StationAtlas"),
 			alongsideDiagnostic);
 		require(alongsideDiagnostic.empty(), "The alongside Sector sheet was refused: "
 			+ alongsideDiagnostic);
@@ -1760,11 +2026,11 @@ namespace
 		// The second sheet resolves under the name it was asked for, and
 		// resolves to what that install put there. That is the whole of what
 		// resolution by name (#1090) asks of the registry.
-		auto const* alongside = registry.find("StationAtlas");
+		auto const* alongside = registry.find("StationAtlasTiles");
 		require(alongside != nullptr, "A Sector sheet installed without being "
 			"resolvable under its own name, so anything asking for it would draw "
 			"the World's sheet instead");
-		require(alongside->name == "StationAtlas"
+		require(alongside->name == "StationAtlasTiles"
 				&& alongside->tileset.family == SectorTilesetFamily::Old,
 			"The sheet resolved under 'StationAtlas' is not the sheet that install "
 			"put there");
@@ -1772,11 +2038,11 @@ namespace
 		// claim for itself: a second sheet going in has to leave the drawn sheet
 		// exactly where the World's selection put it, which is the one outcome
 		// an alongside install must never disturb (#1091, ADR 0026).
-		require(registry.drawingName() == "SectorAtlas", "An alongside Sector sheet "
+		require(registry.drawingName() == "SectorAtlasTiles", "An alongside Sector sheet "
 			"took the drawn sheet with it - the registry is drawing '"
 			+ registry.drawingName() + "' - which would repaint the World with a "
 			"sheet its selection never named");
-		require(registry.drawing() == registry.find("SectorAtlas"), "The drawn "
+		require(registry.drawing() == registry.find("SectorAtlasTiles"), "The drawn "
 			"sheet is not the World's sheet after a second sheet went in beside "
 			"it, so the World's own selection stopped being what is on screen");
 	}
@@ -1800,14 +2066,14 @@ namespace
 		auto& registry = pf::render::sectorSheetRegistry();
 
 		std::string diagnostic;
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "The starting install of the shipped "
 			"SectorAtlas was refused: " + diagnostic);
-		require(registry.drawingName() == "SectorAtlas", "The registry is "
+		require(registry.drawingName() == "SectorAtlasTiles", "The registry is "
 			"drawing '" + registry.drawingName() + "' after an install that named "
 			"'SectorAtlas'");
-		require(registry.drawing() == registry.find("SectorAtlas"), "The sheet "
+		require(registry.drawing() == registry.find("SectorAtlasTiles"), "The sheet "
 			"the draw path resolves is not the sheet held under the name it is "
 			"drawing, so the draw path is not reading the keyed entry");
 		require(sectorTilesetIsNewFamily(drawingSectorSheet()), "The draw path does not report the "
@@ -1815,11 +2081,11 @@ namespace
 			"being drawn");
 
 		diagnostic.clear();
-		installer.installSectorSlot("StationAtlas", staged.load("StationAtlas"),
+		installer.installSectorSlot("StationAtlasTiles", staged.loadSector("StationAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "Selecting the shipped StationAtlas was "
 			"refused: " + diagnostic);
-		require(registry.drawingName() == "StationAtlas", "The draw path still "
+		require(registry.drawingName() == "StationAtlasTiles", "The draw path still "
 			"draws '" + registry.drawingName() + "' after a selection that named "
 			"'StationAtlas'");
 		require(!sectorTilesetIsNewFamily(drawingSectorSheet()), "The draw path still reports the New "
@@ -1827,7 +2093,7 @@ namespace
 			"selection did not move what gets drawn");
 		// The sheet that stopped being drawn is still held, and still answers
 		// for itself while it is not being drawn.
-		auto const* sector = registry.find("SectorAtlas");
+		auto const* sector = registry.find("SectorAtlasTiles");
 		require(sector != nullptr && sector->tileset.family
 			== SectorTilesetFamily::New, "The sheet that stopped being drawn "
 			"dropped out of the registry or lost its family, so a later resolve of "
@@ -1839,7 +2105,7 @@ namespace
 		// name and moves the draw path back, with no third sheet behind
 		// either key.
 		diagnostic.clear();
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "Selecting the SectorAtlas back was refused: "
 			+ diagnostic);
@@ -1847,7 +2113,7 @@ namespace
 			"holds grew it to " + std::to_string(registry.size()) + "; a "
 			"selection replaces the entry under its own name rather than adding "
 			"a second one");
-		require(registry.drawingName() == "SectorAtlas", "The draw path draws "
+		require(registry.drawingName() == "SectorAtlasTiles", "The draw path draws "
 			"'" + registry.drawingName() + "' after the SectorAtlas was selected "
 			"back");
 		require(sectorTilesetIsNewFamily(drawingSectorSheet()), "The draw path does not report the "
@@ -1876,11 +2142,11 @@ namespace
 			{ "SectorAtlas", "StationAtlas" } };
 		pf::render::AtlasInstaller installer;
 		std::string diagnostic;
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "Staging the shipped SectorAtlas was "
 			"refused: " + diagnostic);
-		installer.installSectorSlot("StationAtlas", staged.load("StationAtlas"),
+		installer.installSectorSlot("StationAtlasTiles", staged.loadSector("StationAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "Staging the shipped StationAtlas was "
 			"refused: " + diagnostic);
@@ -1888,16 +2154,16 @@ namespace
 		// below is made against the other sheet's handle, so none of them
 		// can pass by reading the drawn sheet through the back door.
 		auto& registry = pf::render::sectorSheetRegistry();
-		require(registry.drawingName() == "StationAtlas", "This check needs the "
+		require(registry.drawingName() == "StationAtlasTiles", "This check needs the "
 			"StationAtlas on the draw path and the SectorAtlas handed in; the "
 			"registry is drawing '" + registry.drawingName() + "'");
-		auto const* sector = registry.find("SectorAtlas");
+		auto const* sector = registry.find("SectorAtlasTiles");
 		require(sector != nullptr, "The SectorAtlas handle resolved to nothing "
 			"after an install that named it");
 		require(sector != registry.drawing(), "The handle drawn from here is the "
 			"sheet on the draw path, so the two are not distinguishable");
 		auto const* drawn = drawingSectorSheet();
-		require(drawn != nullptr && drawn->name == "StationAtlas", "The handle "
+		require(drawn != nullptr && drawn->name == "StationAtlasTiles", "The handle "
 			"the draw path resolves is not the StationAtlas, so the comparisons "
 			"below are not the pair this check is built from");
 
@@ -1992,7 +2258,7 @@ namespace
 			StagedAtlasDirectory good{ context, "refused-selection-start",
 				{ "SectorAtlas" } };
 			pf::render::AtlasInstaller installer;
-			installer.installSectorSlot("SectorAtlas", good.load("SectorAtlas"),
+			installer.installSectorSlot("SectorAtlasTiles", good.loadSector("SectorAtlas"),
 				diagnostic);
 		}
 		require(diagnostic.empty(), "The starting install of the shipped "
@@ -2015,19 +2281,19 @@ namespace
 				} };
 			diagnostic.clear();
 			pf::render::AtlasInstaller installer;
-			installer.installSectorSlot("SectorAtlas",
-				drifted.load("SectorAtlas"), diagnostic);
+			installer.installSectorSlot("SectorAtlasTiles",
+				drifted.loadSector("SectorAtlas"), diagnostic);
 		}
 		require(!diagnostic.empty(), "Selecting a Sector sheet the install "
 			"refuses reported an empty diagnostic, so the accepted shape and the "
 			"refused shape are not the same shape");
 		require(diagnostic.find("tile-nobody-authored") != std::string::npos,
 			"The refusal does not name the tile it refused: " + diagnostic);
-		auto const* sheet = pf::render::sectorSheetRegistry().find("SectorAtlas");
+		auto const* sheet = pf::render::sectorSheetRegistry().find("SectorAtlasTiles");
 		require(sheet != nullptr, "The refused selection left no entry at all "
 			"under 'SectorAtlas', so the name does not resolve to the sheet that "
 			"was refused");
-		require(sheet->name == "SectorAtlas", "The entry the refused selection "
+		require(sheet->name == "SectorAtlasTiles", "The entry the refused selection "
 			"left names itself '" + sheet->name + "'");
 		require(sheet->tileset.surfaces.empty(), "The refused selection left "
 			+ std::to_string(sheet->tileset.surfaces.size()) + " surface tile(s) "
@@ -2057,13 +2323,13 @@ namespace
 			: mStaged(context, tag, { "SectorAtlas", "StationAtlas" })
 		{
 			std::string diagnostic;
-			mInstaller.installSectorSlot("SectorAtlas",
-				mStaged.load("SectorAtlas"), diagnostic);
+			mInstaller.installSectorSlot("SectorAtlasTiles",
+				mStaged.loadSector("SectorAtlas"), diagnostic);
 			require(diagnostic.empty(), "Staging the shipped SectorAtlas beside "
 				"the Station sheet was refused: " + diagnostic);
 			diagnostic.clear();
-			mInstaller.installSectorSlot("StationAtlas",
-				mStaged.load("StationAtlas"), diagnostic);
+			mInstaller.installSectorSlot("StationAtlasTiles",
+				mStaged.loadSector("StationAtlas"), diagnostic);
 			require(diagnostic.empty(), "Staging the shipped StationAtlas "
 				"beside the default sheet was refused: " + diagnostic);
 			// The Station sheet was installed last, so it is the sheet the
@@ -2071,12 +2337,12 @@ namespace
 			// named from here on. If that ever stops being true the checks
 			// below would be comparing a sheet with itself.
 			require(pf::render::sectorSheetRegistry().drawingName()
-				== "StationAtlas", "The Station sheet was installed last "
+				== "StationAtlasTiles", "The Station sheet was installed last "
 				"and the registry is drawing '"
 				+ pf::render::sectorSheetRegistry().drawingName()
 				+ "', so this fixture is not the pair it claims to be");
-			mDefault = pf::render::sectorSheetRegistry().find("SectorAtlas");
-			mAlternate = pf::render::sectorSheetRegistry().find("StationAtlas");
+			mDefault = pf::render::sectorSheetRegistry().find("SectorAtlasTiles");
+			mAlternate = pf::render::sectorSheetRegistry().find("StationAtlasTiles");
 			require(mDefault != nullptr && mAlternate != nullptr
 				&& mDefault != mAlternate, "Two Sector sheets were installed and the "
 				"registry does not resolve two distinct entries under their "
@@ -2170,7 +2436,7 @@ namespace
 				"A Sector surface triangle came back with a texture family other "
 				"than the Sector atlas, so the family the existing assertions "
 				"read has moved");
-			require(triangle->sectorSheet == "SectorAtlas",
+			require(triangle->sectorSheet == "SectorAtlasTiles",
 				"A triangle drawn from the default Sector sheet carries the "
 				"sheet identity '" + triangle->sectorSheet + "', so the "
 				"recording did not take the sheet it was handed");
@@ -2232,14 +2498,16 @@ namespace
 
 		// Installs one shipped sheet and makes it the sheet the draw path
 		// draws, which is what selecting another sector Image set for the
-		// World does.
+		// World does. `name` is the sheet's atlas name; the slot is keyed by
+		// the tileset resource beside it (#1133).
 		void install(std::string const& name)
 		{
+			auto const slot = mStaged.sectorSlotName(name);
 			std::string diagnostic;
-			mInstaller.installSectorSlot(name, mStaged.load(name), diagnostic);
+			mInstaller.installSectorSlot(slot, mStaged.loadSector(name), diagnostic);
 			require(diagnostic.empty(), "Staging the shipped " + name
 				+ " Sector sheet was refused: " + diagnostic);
-			require(pf::render::sectorSheetRegistry().drawingName() == name,
+			require(pf::render::sectorSheetRegistry().drawingName() == slot,
 				"Installing " + name + " left the draw path on '"
 					+ pf::render::sectorSheetRegistry().drawingName()
 					+ "', so the install did not make it the sheet that draws");
@@ -2247,7 +2515,7 @@ namespace
 
 		pf::render::InstalledSectorSheet const* find(std::string const& name) const
 		{
-			return pf::render::sectorSheetRegistry().find(name);
+			return pf::render::sectorSheetRegistry().find(mStaged.sectorSlotName(name));
 		}
 
 		std::string drawnName() const
@@ -2509,10 +2777,10 @@ namespace
 		InstalledSectorSheets sheets{ context, "drawn-sheet-one-frame" };
 		auto& registry = pf::render::sectorSheetRegistry();
 		auto const drawn = sheets.drawnName();
-		require(drawn == "SectorAtlas", "This check needs the World's own sheet "
+		require(drawn == "SectorAtlasTiles", "This check needs the World's own sheet "
 			"on the draw path, and the draw path is on '" + drawn + "'");
-		require(registry.find("StationAtlas") != nullptr
-				&& registry.find("StationAtlas") != registry.drawing(),
+		require(registry.find("StationAtlasTiles") != nullptr
+				&& registry.find("StationAtlasTiles") != registry.drawing(),
 			"No second sheet stands beside the drawn one, so every frame would "
 			"name the drawn sheet whatever it resolved to and this check could "
 			"not be wrong");
@@ -2614,18 +2882,127 @@ namespace
 		std::vector<std::string> const& alongside)
 	{
 		std::string diagnostic;
-		installer.installSectorSlot("SectorAtlas", staged.load("SectorAtlas"),
+		installer.installSectorSlot("SectorAtlasTiles", staged.loadSector("SectorAtlas"),
 			diagnostic);
 		require(diagnostic.empty(), "The World's own Sector sheet was refused: "
 			+ diagnostic);
 		for (auto const& name : alongside)
 		{
 			diagnostic.clear();
-			installer.installSectorSheet(name, staged.load(name), diagnostic);
+			installer.installSectorSheet(staged.sectorSlotName(name),
+				staged.loadSector(name), diagnostic);
 			require(diagnostic.empty(), "The Sector sheet '" + name + "' was "
 				"refused by the install that puts it beside the World's: "
 				+ diagnostic);
 		}
+	}
+
+	// A refused install keeps its registry entry and holds nothing in it, so
+	// the slot resolves and paints the missing-art magenta (#1087).
+	bool isEmptyInstalledSectorSheet(pf::render::InstalledSectorSheet const* sheet)
+	{
+		return sheet != nullptr && sheet->tileset.surfaces.empty()
+			&& sheet->tileset.overlays.empty() && sheet->tileset.boundaries.empty();
+	}
+
+	// AC: the Sector slot's pixels come from the tileset's own `ImageSet`
+	// dependency, and from nowhere else - not from the slot's name, and not
+	// from a registry lookup (#1133).
+	//
+	// The install is driven under names no atlas shares, so the only thing
+	// that could have supplied the pixels is the dependency the manifest
+	// declares. The refusals go through the same seam the application uses,
+	// so a broken pairing is reported the way the application reports it:
+	// a slot diagnostic and an empty sheet, never a crash and never a
+	// missing asset.
+	void theSectorSlotTakesItsSheetFromItsTilesetsDependency(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		StagedAtlasDirectory staged{ context, "sector-dependency",
+			{ "SectorAtlas", "StationAtlas" } };
+		pf::render::AtlasInstaller installer;
+
+		auto const sectorTiles = staged.loadSector("SectorAtlas");
+		auto const stationTiles = staged.loadSector("StationAtlas");
+		auto const sectorSheet = pf::render::sectorSheetOf(sectorTiles);
+		auto const stationSheet = pf::render::sectorSheetOf(stationTiles);
+		require(sectorSheet != nullptr
+			&& sectorSheet->getQualifiedName() == "SectorAtlas",
+			"The staged SectorAtlas tileset does not resolve to the SectorAtlas "
+			"sheet through its own `ImageSet` dependency");
+		require(stationSheet != nullptr
+			&& stationSheet->getQualifiedName() == "StationAtlas",
+			"The staged StationAtlas tileset does not resolve to the StationAtlas "
+			"sheet through its own `ImageSet` dependency");
+
+		std::string diagnostic;
+		installer.installSectorSlot("SectorSlotNamedByNothing", sectorTiles,
+			diagnostic);
+		require(diagnostic.empty(), "Installing the Sector slot under a name no "
+			"atlas shares was refused, so the install is reaching past the "
+			"dependency for something it matched by name: " + diagnostic);
+		auto const* byNothing = pf::render::sectorSheetRegistry().find(
+			"SectorSlotNamedByNothing");
+		require(byNothing != nullptr, "The install left no sheet under the name it "
+			"was installed as");
+		require(byNothing->name == "SectorSlotNamedByNothing",
+			"The sheet installed under 'SectorSlotNamedByNothing' names itself '"
+				+ byNothing->name + "'");
+		require(hasSectorTileSurface(byNothing, "corridor"), "The sheet installed "
+			"from the SectorAtlas tileset under an unrelated name carries no "
+			"SectorAtlas surface, so its pixels did not come from the paired sheet");
+
+		diagnostic.clear();
+		installer.installSectorSlot("StationSlotNamedByNothing", stationTiles,
+			diagnostic);
+		require(diagnostic.empty(), "Installing the Station tileset into a Sector "
+			"slot under an unrelated name was refused: " + diagnostic);
+		auto const* stationByNothing = pf::render::sectorSheetRegistry().find(
+			"StationSlotNamedByNothing");
+		require(stationByNothing != nullptr, "The install left no sheet under the "
+			"Station name it was installed as");
+		// The two sheets are different artwork, so the widths can only agree
+		// if both installs read the same sheet - which would mean the sheet
+		// was picked by something other than the dependency.
+		require(byNothing->tileset.width != stationByNothing->tileset.width
+			|| byNothing->tileset.height != stationByNothing->tileset.height,
+			"Both tileset installs landed on the same pixel sheet: "
+			+ std::to_string(byNothing->tileset.width) + "x"
+			+ std::to_string(byNothing->tileset.height) + " for both, so the sheet "
+			"was not taken from each tileset's own `ImageSet` dependency");
+
+		// A sheet handed to the Sector slot directly is refused: the slot
+		// takes authored render semantics, and a bare `ImageSet` carries
+		// none. The refusal is recoverable - the slot reports and paints
+		// magenta rather than losing the asset.
+		diagnostic.clear();
+		installer.installSectorSlot("SheetInATilesetSlot",
+			staged.load("SectorAtlas"), diagnostic);
+		require(diagnostic.find("is not a `SectorTileset` resource")
+			!= std::string::npos,
+			"Handing the Sector slot a bare `ImageSet` did not report the bad "
+			"pairing: " + diagnostic);
+		// The refused slot keeps its entry and holds nothing: that empty sheet
+		// is the shape the canvas paints magenta for, so the bad pairing is
+		// recoverable rather than a hole in the draw path (#1087).
+		require(isEmptyInstalledSectorSheet(pf::render::sectorSheetRegistry().find(
+			"SheetInATilesetSlot")), "The refused bad pairing left artwork "
+			"installed under the slot name, so a broken pairing would draw as if "
+			"it had worked");
+
+		// A tileset with no `ImageSet` has semantics and no pixels.
+		diagnostic.clear();
+		installer.installSectorSlot(kUnpairedSectorTiles, staged.loadUnpairedSector(),
+			diagnostic);
+		require(diagnostic.find("declares no `ImageSet` dependency")
+			!= std::string::npos,
+			"Installing a tileset with no paired sheet did not report the missing "
+			"pixels: " + diagnostic);
+		require(isEmptyInstalledSectorSheet(pf::render::sectorSheetRegistry().find(
+			kUnpairedSectorTiles)), "A tileset with no sheet still left tiles "
+			"installed, so the draw path would have a slot claiming artwork it "
+			"never received");
 	}
 
 	void reloadPicksUpAChangedSecondSheet(smoke::Context const& context)
@@ -2640,8 +3017,8 @@ namespace
 			"registry holds " + std::to_string(registry.size()) + " before the "
 			"reload, so there is no second sheet here for a reload to pick up");
 
-		auto const* before = registry.find("StationAtlas");
-		auto const* worldBefore = registry.find("SectorAtlas");
+		auto const* before = registry.find("StationAtlasTiles");
+		auto const* worldBefore = registry.find("SectorAtlasTiles");
 		require(before != nullptr && before->installed(), "The second Sector "
 			"sheet is not installed, so this check would prove nothing about a "
 			"reload");
@@ -2674,7 +3051,7 @@ namespace
 			+ std::to_string(reload.sheets.size()) + " sheet(s) out of a "
 			"registry holding 2, so it did not walk the registry (#1093)");
 
-		auto const* after = registry.find("StationAtlas");
+		auto const* after = registry.find("StationAtlasTiles");
 		require(after != nullptr && after->installed(), "The second Sector sheet "
 			"is not installed after a reload that reported it clean");
 		require(after->tileset.width == replacementWidth, "The second Sector "
@@ -2685,18 +3062,29 @@ namespace
 			"changed file (#1093)");
 		// The World's own sheet was untouched on disk and is exactly what it
 		// was, still the sheet the draw path reaches.
-		auto const* world = registry.find("SectorAtlas");
+		auto const* world = registry.find("SectorAtlasTiles");
 		require(world != nullptr && world->installed()
 			&& world->tileset.width == worldWidth,
 			"The World's own Sector sheet changed size across a reload that "
 			"changed only the second sheet's file, so the reload put something "
 			"other than what it read into a sheet nobody touched");
-		require(registry.drawingName() == "SectorAtlas", "The reload moved the "
+		require(registry.drawingName() == "SectorAtlasTiles", "The reload moved the "
 			"drawn sheet to '" + registry.drawingName() + "'; a reload changes "
 			"what every sheet is made of, not which one is on screen");
 	}
 
-	void reloadReparsesTheAtlasSetRegistry(smoke::Context const& context)
+	// #1133 moved the Sector install off the atlas-set registry: the slot's
+	// tileset is a resource the manifest pairs with the sheet, so the install
+	// asks the resource graph rather than the registry which authored file it
+	// draws from. This check pins both halves of that: the registry is read
+	// zero times by the install and still zero times by the reload, and the
+	// reload does re-read the authored tileset text - observed by a surface
+	// that exists only after the edit.
+	//
+	// #1140 deletes the registry and these counters outright; until it does,
+	// the zero is the fact worth keeping loud.
+	void reloadRereadsTheAuthoredTilesetAndNotTheRegistry(
+		smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
 		StagedAtlasDirectory staged{ context, "reload-registry",
@@ -2704,32 +3092,70 @@ namespace
 		pf::render::AtlasInstaller installer;
 		installWorldAndAlongsideSheets(installer, staged, { "StationAtlas" });
 		auto const parsesBefore = installer.reads().registryParses;
-		require(parsesBefore == 1, "The two installs parsed the atlas-set "
-			"registry " + std::to_string(parsesBefore) + " time(s); #1035 says "
-			"one parse per installer, and this check needs that baseline in "
-			"order to notice the reload parsing it again");
+		require(parsesBefore == 0, "The two Sector installs parsed the atlas-set "
+			"registry " + std::to_string(parsesBefore) + " time(s); a Sector "
+			"install takes its authored tileset from the tileset resource's own "
+			"`Content` dependency and never asks the registry, so the count has "
+			"to stay at zero (#1133)");
 		auto const stationBefore = installer.reads().tilesetLoadsByAtlas.count(
 			"StationAtlas") ? installer.reads().tilesetLoadsByAtlas.at(
 				"StationAtlas") : 0;
+		require(stationBefore == 0, "The Sector installs read " + std::to_string(
+			stationBefore) + " authored tileset file(s) through the installer's "
+			"own counter; the tileset text is read by the resource manager's "
+			"loader, not by the install (#1133)");
+
+		// A surface nobody shipped, appended to the staged authored file at
+		// the path the staged tileset's `Content` resource names.
+		//
+		// The assertion is on the tileset resource's parsed names rather than
+		// on the installed sheet's surface map. The installed map is the
+		// authored names cut against the `ImageSet`'s declared regions, and
+		// the staged Station sheet declares one region: a name the sheet has
+		// no region for cannot reach the installed map however many times the
+		// text is re-read. The parsed resource is where the re-read shows,
+		// and the install derives from that resource, so what it cuts next is
+		// what was just re-read.
+		auto const authored = staged.directory() / "textures/sectors.tileset.yaml";
+		auto stationResource = std::dynamic_pointer_cast<
+			pf::render::SectorTilesetResource>(
+				staged.manager().getResource("StationAtlasTiles"));
+		require(stationResource != nullptr, "The staged Station tileset is not a "
+			"`SectorTileset` resource, so this check has nothing to re-read");
+		require(!stationResource->tileset().surfaceNames.count("reloadAdded"),
+			"The staged authored tileset already declares `reloadAdded` before the "
+			"edit, so the reload would have nothing new to pick up");
+
+		{
+			auto tree = YAML::LoadFile(authored.string());
+			auto added = YAML::Node(YAML::NodeType::Sequence);
+			for (auto const v : { 0, 0, 16, 16 }) added.push_back(v);
+			tree["surfaces"]["reloadAdded"] = added;
+			std::ofstream out(authored.string());
+			require(bool(out), "Could not rewrite the staged authored tileset at "
+				+ authored.string());
+			out << YAML::Dump(tree);
+		}
 
 		auto const reload = pf::render::reloadSectorSheets(staged.manager(),
 			installer);
-		require(reload.clean(), "Reloading the installed Sector sheets "
-			"reported: " + reload.diagnostic());
-		require(installer.reads().registryParses > parsesBefore, "The reload "
-			"installed every sheet from the atlas-set registry parsed before it "
-			"ran - " + std::to_string(installer.reads().registryParses)
-			+ " parse(s) in all - so a registry edited since the stack started "
-			"would still be served from that first read (#1093)");
-		auto const stationAfter = installer.reads().tilesetLoadsByAtlas.count(
-			"StationAtlas") ? installer.reads().tilesetLoadsByAtlas.at(
-				"StationAtlas") : 0;
-		require(stationAfter > stationBefore, "The reload re-installed the second "
-			"sheet without re-reading its authored tileset (" + std::to_string(
-				stationAfter) + " read(s) since this installer was made, against "
-			+ std::to_string(stationBefore) + " before the reload), so the "
-			"tileset that sheet draws from is still the one read at the first "
-			"install");
+		require(reload.clean(), "Reloading the installed Sector sheets after an "
+			"edited authored tileset reported: " + reload.diagnostic());
+		require(reload.sheets.size() == 2, "The reload walked "
+			+ std::to_string(reload.sheets.size()) + " sheet(s) out of a registry "
+			"holding 2, so it did not walk every installed sheet");
+		require(installer.reads().registryParses == parsesBefore, "The reload "
+			"went back to the atlas-set registry - " + std::to_string(
+				installer.reads().registryParses) + " parse(s) against "
+			+ std::to_string(parsesBefore) + " before it - so the Sector reload "
+			"still resolves through the registry rather than through the "
+			"tileset resource (#1133)");
+		require(stationResource->tileset().surfaceNames.count("reloadAdded") > 0,
+			"The Station tileset still parses " + std::to_string(
+				stationResource->tileset().surfaceNames.size()) + " surfaces after a "
+			"reload whose authored file had gained `reloadAdded`, so the reload "
+			"served the text parsed at the first install instead of re-reading "
+			"the file (#1093, #1133)");
 	}
 
 	// ------------------------------------------------------------------
@@ -2818,13 +3244,13 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const held = holdings.hold(manager, "StationAtlas");
+		auto const held = holdings.hold(manager, "StationAtlasTiles");
 		require(held != nullptr, "Holding the Station Sector sheet produced no "
 			"resource, so there was nothing here for the release to give back");
 		require(manager.isResourceLoaded(held) && manager.isResourceCreated(held),
 			"The held Station Sector sheet is not loaded and created, so it was "
 			"never actually taken up and coming down would prove nothing (#1097)");
-		require(holdings.holds("StationAtlas") && holdings.size() == 1,
+		require(holdings.holds("StationAtlasTiles") && holdings.size() == 1,
 			"The holdings do not report the sheet they took up: "
 			+ heldText(holdings.names()));
 
@@ -2832,7 +3258,7 @@ namespace
 		// GPU bindings down first would have nothing to put down if asking
 		// were the same as releasing.
 		auto const going = holdings.unbound({});
-		require(going == std::vector<std::string>{ "StationAtlas" },
+		require(going == std::vector<std::string>{ "StationAtlasTiles" },
 			"An unbound sheet was not named as releasable: " + heldText(going));
 		require(manager.isResourceLoaded(held), "Asking which sheets are unbound "
 			"released one with it; the answer has to arrive before the release so "
@@ -2841,7 +3267,7 @@ namespace
 		require(holdings.release(manager, going) == 1,
 			"Releasing one unbound sheet gave back "
 			+ std::to_string(holdings.size()) + " reference(s), not one");
-		require(!holdings.holds("StationAtlas") && holdings.empty(),
+		require(!holdings.holds("StationAtlasTiles") && holdings.empty(),
 			"The holdings still report a sheet that was released: "
 			+ heldText(holdings.names()));
 		require(isDown(manager, held), "The released Station Sector sheet is still "
@@ -2857,21 +3283,21 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const worldSheet = holdings.hold(manager, "SectorAtlas");
-		auto const alternateSheet = holdings.hold(manager, "StationAtlas");
+		auto const worldSheet = holdings.hold(manager, "SectorAtlasTiles");
+		auto const alternateSheet = holdings.hold(manager, "StationAtlasTiles");
 		require(worldSheet != nullptr && alternateSheet != nullptr && holdings.size() == 2,
 			"Two Sector sheets were not both taken up: " + heldText(holdings.names()));
 
 		// The World's own sheet is still bound; the Layer's is not.
-		auto const going = holdings.unbound({ "SectorAtlas" });
-		require(going == std::vector<std::string>{ "StationAtlas" },
+		auto const going = holdings.unbound({ "SectorAtlasTiles" });
+		require(going == std::vector<std::string>{ "StationAtlasTiles" },
 			"Unbinding one of two held sheets named " + heldText(going)
 			+ "; a still-bound sheet was offered up for release, or the unbound "
 			"one was left out (#1097)");
 
 		require(holdings.release(manager, going) == 1,
 			"Releasing one of two held sheets did not give back exactly one");
-		require(holdings.names() == std::vector<std::string>{ "SectorAtlas" },
+		require(holdings.names() == std::vector<std::string>{ "SectorAtlasTiles" },
 			"The holdings are " + heldText(holdings.names())
 			+ " after releasing the unbound sheet; the still-bound one went with it, "
 			"or the unbound one stayed");
@@ -2893,17 +3319,17 @@ namespace
 		StagedSheets sheets(context, "holdings-second-holder");
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
-		ExtraHolder other{&manager, manager.acquireResource("StationAtlas")};
+		ExtraHolder other{&manager, manager.acquireResource("StationAtlasTiles")};
 		require(other.resource != nullptr, "The manager acquired no Station Sector "
 			"sheet for the second holder");
 		manager.createResource(other.resource);
 		manager.loadResource(other.resource);
 
-		auto const held = holdings.hold(manager, "StationAtlas");
+		auto const held = holdings.hold(manager, "StationAtlasTiles");
 		require(held != nullptr && manager.isResourceLoaded(held),
 			"The Station Sector sheet was not taken up for the holdings");
 
-		require(holdings.release(manager, { "StationAtlas" }) == 1,
+		require(holdings.release(manager, { "StationAtlasTiles" }) == 1,
 			"Releasing the held Station sheet reported nothing released");
 		require(manager.isResourceLoaded(other.resource),
 			"Releasing the sheet took it down under a holder that still holds it, "
@@ -2927,8 +3353,8 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const first = holdings.hold(manager, "StationAtlas");
-		auto const second = holdings.hold(manager, "StationAtlas");
+		auto const first = holdings.hold(manager, "StationAtlasTiles");
+		auto const second = holdings.hold(manager, "StationAtlasTiles");
 		require(first == second, "Holding the same sheet twice returned two "
 			"different resources");
 		require(holdings.size() == 1, "Holding the same sheet twice left "
@@ -2943,8 +3369,10 @@ namespace
 			"after the one release that should have been enough for it");
 	}
 
-	// A name that is not an Image set is refused, and the refusal leaves
+	// A name that is not a Sector tileset is refused, and the refusal leaves
 	// nothing held under it - the acquisition goes back before the throw.
+	// The Sector holdings take the tileset resource, since that is the name
+	// the slot keys by (#1133).
 	void aResourceOfTheWrongKindIsRefusedAndLeavesNothingHeld(
 		smoke::Context const& context)
 	{
@@ -2954,7 +3382,8 @@ namespace
 
 		// `SectorAtlasImage` is staged here and is a real shipped resource -
 		// the `Image` the Sector sheet cuts its regions from. It is exactly
-		// the wrong kind to hold as a Sector sheet.
+		// the wrong kind to hold as a Sector sheet: the holdings take the
+		// tileset, not the pixels the tileset is cut from.
 		std::string refusal;
 		try
 		{
@@ -2962,7 +3391,7 @@ namespace
 			require(false, "Holding an `Image` as a Sector sheet was accepted");
 		}
 		catch (std::exception const& error) { refusal = error.what(); }
-		require(refusal.find("not an ImageSet") != std::string::npos,
+		require(refusal.find("not a SectorTileset") != std::string::npos,
 			"The refusal of a wrong-kind Sector sheet does not say what was wrong "
 			"with it: " + refusal);
 		require(holdings.empty(), "A refused Sector sheet is held anyway: "
@@ -2982,8 +3411,8 @@ namespace
 		auto& manager = sheets.manager();
 		pf::render::SectorSheetHoldings holdings;
 
-		auto const worldSheet = holdings.hold(manager, "SectorAtlas");
-		auto const alternateSheet = holdings.hold(manager, "StationAtlas");
+		auto const worldSheet = holdings.hold(manager, "SectorAtlasTiles");
+		auto const alternateSheet = holdings.hold(manager, "StationAtlasTiles");
 		require(holdings.size() == 2, "Two Sector sheets were not both taken up: "
 			+ heldText(holdings.names()));
 		require(holdings.releaseAll(manager) == 2,
@@ -3039,10 +3468,12 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<aSectorTriangleCarriesTheSheetItWasDrawnFrom> });
 	checks.push_back({ "atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet",
 		isolated<everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet> });
+	checks.push_back({ "atlasInstall/theSectorSlotTakesItsSheetFromItsTilesetsDependency",
+		isolated<theSectorSlotTakesItsSheetFromItsTilesetsDependency> });
 	checks.push_back({ "artworkReload/aChangedSecondSheetIsPickedUp",
 		isolated<reloadPicksUpAChangedSecondSheet> });
-	checks.push_back({ "artworkReload/theAtlasSetRegistryIsReparsed",
-		isolated<reloadReparsesTheAtlasSetRegistry> });
+	checks.push_back({ "artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry",
+		isolated<reloadRereadsTheAuthoredTilesetAndNotTheRegistry> });
 	checks.push_back({ "sheetHoldings/anUnboundSheetIsReleasedAndComesDown",
 		isolated<anUnboundSheetIsReleasedAndComesDown> });
 	checks.push_back({ "sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes",

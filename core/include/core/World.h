@@ -877,7 +877,13 @@ namespace core
 		// names are the sheets sized for the 128x320 World cell, so a document
 		// written before the selections existed reads with the artwork it read
 		// then under the name it read then.
-		std::string mSectorImageSetResourceName{"SectorAtlas"};
+		//
+		// The Sector slot is the odd one since #1133: it names the sector
+		// *tileset* rather than the pixel sheet, because the tileset is the
+		// thing that says what a tile means and it names the sheet it is cut
+		// from as its own dependency. The other three still name their sheet
+		// directly until #1134 moves them.
+		std::string mSectorImageSetResourceName{ "SectorAtlasTiles" };
 		std::string mObjectImageSetResourceName{"ObjectAtlas"};
 		std::string mAgentImageSetResourceName{"AgentAtlas"};
 		std::string mFurnitureImageSetResourceName{"FurnitureAtlas"};

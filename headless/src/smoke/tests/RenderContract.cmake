@@ -286,8 +286,9 @@ set(names
     atlasInstall/aRefusedSectorSheetInstallReplacesItsEntryAndReports
     atlasInstall/aSectorTriangleCarriesTheSheetItWasDrawnFrom
     atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet
+    atlasInstall/theSectorSlotTakesItsSheetFromItsTilesetsDependency
     artworkReload/aChangedSecondSheetIsPickedUp
-    artworkReload/theAtlasSetRegistryIsReparsed
+    artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry
     sheetHoldings/anUnboundSheetIsReleasedAndComesDown
     sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes
     sheetHoldings/aSecondHolderKeepsTheSheetUpWhenThisOneLetsGo

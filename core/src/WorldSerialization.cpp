@@ -1612,6 +1612,33 @@ namespace core
 		return record;
 	}
 
+	// The tileset resource name a stored Sector artwork name resolves to
+	// (#1133).
+	//
+	// The World's Sector slot names a `SectorTileset` now, and the tileset
+	// that goes with an atlas is named `<AtlasName>Tiles` beside it. A
+	// document written before this change stored the atlas itself -
+	// `SectorAtlas` - so the old name is read as the tileset sitting next
+	// to it, which pairs the same sheet with the same render semantics and
+	// draws what it drew before.
+	//
+	// The rule is applied only where it has not already been applied. This
+	// build's schema version is unchanged by the move, so a document this
+	// build wrote already carries the tileset name, and suffixing it again
+	// on the next load would ask for `SectorAtlasTilesTiles` - a resource
+	// nothing declares, and one that would make the Sector slot paint
+	// magenta for a World that was drawing fine. An empty name is left
+	// empty: that is an absent selection, not an old one.
+	std::string sectorTilesetNameFor(std::string const& stored)
+	{
+		static std::string const suffix{ "Tiles" };
+		if (stored.empty()) return stored;
+		if (stored.size() >= suffix.size()
+			&& stored.compare(stored.size() - suffix.size(), suffix.size(), suffix) == 0)
+			return stored;
+		return stored + suffix;
+	}
+
 	bool World::deserializeImpl(Serializer& serializer, SerializationWorkData& workData)
 	{
 		invalidateSimulationSnapshot();
@@ -1635,7 +1662,13 @@ namespace core
 		auto const levelsHigh = serializer.readUint32("levelsHigh");
 
 		std::shared_ptr<const FurnitureCatalogue> furnitureCatalogue;
-		auto sectorImageSetName = serializer.readString("sectorImageSet", true, "SectorAtlas");
+		// The Sector slot names the tileset resource, and the default is the
+		// tileset that ships beside the default sheet (#1133). A document
+		// that stores the old sheet name is resolved through
+		// `sectorTilesetNameFor`, which is also what keeps a name already in
+		// the new form from being moved twice.
+		auto sectorImageSetName = sectorTilesetNameFor(
+			serializer.readString("sectorImageSet", true, "SectorAtlasTiles"));
 		// The fourth atlas selection (#1022). Absent on every document written
 		// before the Objects atlas became selectable, where it reads the
 		// canonical `ObjectAtlas` - which, since the #1013 terminus dropped the

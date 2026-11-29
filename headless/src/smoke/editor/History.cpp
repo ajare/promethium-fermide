@@ -33,17 +33,24 @@ namespace
 			return world->deserialize(*reader, data);
 		};
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->sectorImageSetResourceName() == "SectorAtlas" && !artworkHistory.isModified(),
+			&& world->sectorImageSetResourceName() == "SectorAtlasTiles"
+			&& !artworkHistory.isModified(),
 			"Artwork undo must restore the saved default");
+		// Every restore below reads a stored Sector name back through the
+		// document, and the read path migrates a bare sheet name to the
+		// tileset name the slot now keys by (#1133). So the Station theme
+		// comes back as `StationAtlasTiles`, not as what was set in memory.
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->sectorImageSetResourceName() == "StationAtlas" && artworkHistory.isModified(),
+			&& world->sectorImageSetResourceName() == "StationAtlasTiles"
+			&& artworkHistory.isModified(),
 			"Artwork redo must restore the selected ImageSet");
 		auto agentBefore = captureDocumentSnapshot(world, artworkHistory);
 		world->setAgentImageSetResourceName("CustomAgents");
 		commitDocumentEdit(std::move(agentBefore), artworkHistory);
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
 			&& world->agentImageSetResourceName() == "AgentAtlas"
-			&& world->sectorImageSetResourceName() == "StationAtlas", "Agent artwork undo changed sector artwork");
+			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
+			"Agent artwork undo changed sector artwork");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
 			&& world->agentImageSetResourceName() == "CustomAgents", "Agent artwork redo lost the selection");
 		auto furnitureBefore = captureDocumentSnapshot(world, artworkHistory);
@@ -52,7 +59,8 @@ namespace
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
 			&& world->furnitureImageSetResourceName() == "FurnitureAtlas"
 			&& world->agentImageSetResourceName() == "CustomAgents"
-			&& world->sectorImageSetResourceName() == "StationAtlas", "Furniture artwork undo changed other artwork");
+			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
+			"Furniture artwork undo changed other artwork");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
 			&& world->furnitureImageSetResourceName() == "CustomFurniture", "Furniture artwork redo lost the selection");
 		// The fourth atlas selection round-trips through undo and redo the
@@ -65,7 +73,7 @@ namespace
 			&& world->objectImageSetResourceName() == "ObjectAtlas"
 			&& world->furnitureImageSetResourceName() == "CustomFurniture"
 			&& world->agentImageSetResourceName() == "CustomAgents"
-			&& world->sectorImageSetResourceName() == "StationAtlas",
+			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
 			"Objects artwork undo changed other artwork or restored the wrong set");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
 			&& world->objectImageSetResourceName() == "CustomObjects",

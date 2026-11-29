@@ -45,6 +45,28 @@ namespace pf::render
 		wp::application::resourcesystem::ResourceManager& manager,
 		std::string const& name);
 
+	// Acquires, creates and loads one `SectorTileset`, and refuses anything
+	// that is not one (#1133).
+	//
+	// The same shape as `loadImageSet` and the same clean refusal, because
+	// the Sector slot took the same problem: a name the manifest declares as
+	// something else has to leave nothing behind. What changed is the kind,
+	// not the trio - the slot now names a tileset resource and gets its pixel
+	// sheet out of that resource's `ImageSet` dependency rather than being
+	// the sheet itself.
+	//
+	// Note what is *not* checked here. Whether the tileset's tiles fit the
+	// sheet it is paired with is not this function's question: the tileset
+	// is well formed whatever it is paired with, and the fit is refused by
+	// the install, where both halves are in hand.
+	//
+	// Throws `std::runtime_error` naming the resource when it is not a
+	// `SectorTileset`, and whatever create or load raised when it is one
+	// that will not come up.
+	SheetResource loadSectorTileset(
+		wp::application::resourcesystem::ResourceManager& manager,
+		std::string const& name);
+
 	// The Sector sheets one render stack has taken up, and the only thing
 	// that lets them go (#1097).
 	//
@@ -91,8 +113,8 @@ namespace pf::render
 		// nowhere to give the first one back, and a sheet held twice by one
 		// stack is a sheet that never comes down (#1091).
 		//
-		// Throws whatever `loadImageSet` throws for a name that is not a
-		// loadable `ImageSet`; nothing is held when it throws.
+		// Throws whatever `loadSectorTileset` throws for a name that is not a
+		// loadable `SectorTileset`; nothing is held when it throws (#1133).
 		ResourcePtr hold(Manager& manager, std::string const& name);
 
 		// The resource held under `name`, or nullptr when nothing is held

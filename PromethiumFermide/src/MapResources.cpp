@@ -28,6 +28,25 @@ struct AtlasRequest {
   bool mandatory{false};
 };
 
+// The pixel sheet behind one held atlas resource (#1133).
+//
+// The three object-shaped slots hold the `ImageSet` they draw from, so the
+// held resource is the sheet. The Sector slot holds a `SectorTileset` and
+// its sheet is the resource behind the `ImageSet` dependency that tileset
+// names - the tileset says which sheet it is cut from, and this is where
+// that gets read back out.
+//
+// Returns null for a held resource that is neither, which is the caller's
+// cue to report rather than to carry on with a sheet that is not there.
+std::shared_ptr<wp::application::resourcesystem::ImageSetResource>
+sheetOf(wp::application::resourcesystem::ResourcePtr const& held) {
+  if (auto const set =
+          std::dynamic_pointer_cast<wp::application::resourcesystem::ImageSetResource>(
+              held))
+    return set;
+  return pf::render::sectorSheetOf(held);
+}
+
 }  // namespace
 
 MapResources::MapResources(
@@ -171,31 +190,41 @@ void MapResources::loadAtlases() {
 
   for (auto const& request : requests) {
     if (holdsAtlas(request.name)) continue;
-    std::shared_ptr<wp::application::resourcesystem::ImageSetResource> atlas;
+    wp::application::resourcesystem::ResourcePtr atlas;
     try {
-      atlas = std::dynamic_pointer_cast<wp::application::resourcesystem::ImageSetResource>(
-          mManager.getResource(request.name));
+      atlas = mManager.getResource(request.name);
     } catch (std::exception const& error) {
       if (request.mandatory) throw;
       reportUnusable(request.name, "could not be resolved: " + std::string(error.what()));
       continue;
     }
-    if (!atlas) {
+    // The kind test is on the sheet, not on the held resource, because the
+    // two are not the same thing for the Sector slot: what it holds is a
+    // tileset and what this step needs pixels behind is its `ImageSet`
+    // (#1133). A held resource with no sheet behind it - a World record,
+    // a Furniture catalogue, a tileset declaring no `ImageSet` - is the
+    // same recoverable refusal it always was.
+    auto const sheet = atlas ? sheetOf(atlas) : nullptr;
+    if (!sheet) {
       // Explicit invalid artwork is recoverable.
-      if (request.mandatory) throw std::runtime_error("Application atlas must be an ImageSet");
-      reportUnusable(request.name, "is not an Image set resource");
+      if (request.mandatory)
+        throw std::runtime_error(
+            "Application atlas must be an ImageSet or a SectorTileset naming one");
+      reportUnusable(request.name,
+          "is neither an Image set nor a Sector tileset naming an Image set");
       continue;
     }
-    atlas->getImage(); // Validate cleanup's dependency before acquisition.
+    sheet->getImage(); // Validate cleanup's dependency before acquisition.
     mManager.acquireResource(atlas);
     mAtlases.push_back({request.name, atlas});
     // Answer for the tileset's scan-time pin as soon as the sheet is up,
     // so a rollback from here on can put the sheet down (#1132).
-    holdTilesetsFor(atlas);
+    holdTilesetsFor(sheet);
     try {
       mManager.createResource(atlas);
       mManager.loadResource(atlas);
-      if (!mManager.isResourceLoaded(atlas) || !mManager.isResourceLoaded(atlas->getImage()))
+      if (!mManager.isResourceLoaded(atlas) || !mManager.isResourceLoaded(sheet)
+          || !mManager.isResourceLoaded(sheet->getImage()))
         throw std::runtime_error("Application atlas did not finish loading");
     } catch (std::exception const& error) {
       if (request.mandatory) throw;
@@ -216,14 +245,22 @@ void MapResources::unload() {
     if (!it->atlas) continue;
     // Moved out before anything can throw, so a release that fails cannot
     // leave the same acquisition standing to be released a second time.
-    auto atlas = std::static_pointer_cast<wp::application::resourcesystem::ImageSetResource>(
-        std::move(it->atlas));
-    auto image = atlas->getImage();
+    auto atlas = std::move(it->atlas);
+    // The pixels live in the sheet, which for the Sector slot is not the
+    // held resource but the `ImageSet` the held tileset names (#1133).
+    auto const sheet = sheetOf(atlas);
+    auto image = sheet ? sheet->getImage() : nullptr;
     mManager.releaseResource(atlas);
+    // Dependent first: the tileset is the thing that names the sheet, so it
+    // goes before the sheet it names, and the sheet before the `Image` it
+    // cuts its regions from. A held `ImageSet` is its own sheet, so the
+    // guard below keeps it from being destroyed twice over.
+    if (!mManager.isResourceLoaded(atlas)) mManager.destroyResources({atlas});
     // Only destroyed when no other holder is left standing: a sheet the
     // editor or another consumer still holds outlives this guard.
-    if (!mManager.isResourceLoaded(atlas)) mManager.destroyResources({atlas});
-    if (!mManager.isResourceLoaded(image)) mManager.destroyResources({image});
+    if (sheet && sheet != atlas && !mManager.isResourceLoaded(sheet))
+      mManager.destroyResources({sheet});
+    if (image && !mManager.isResourceLoaded(image)) mManager.destroyResources({image});
   }
   mAtlases.clear();
   if (!mMap) return;

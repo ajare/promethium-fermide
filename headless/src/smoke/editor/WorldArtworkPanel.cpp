@@ -50,7 +50,8 @@ namespace editor_smoke
 				require(world != nullptr, "the editor opened no World");
 				auto const shown = panelSelections(*world);
 				std::vector<std::string> const expected{
-					"SectorAtlas", "ObjectAtlas", "AgentAtlas", "FurnitureAtlas" };
+					"SectorAtlasTiles", "ObjectAtlas", "AgentAtlas",
+					"FurnitureAtlas" };
 				require(shown == expected,
 					"a fresh World's artwork panel does not show the canonical sets: "
 					+ shown[0] + ", " + shown[1] + ", " + shown[2] + ", " + shown[3]);
@@ -64,7 +65,7 @@ namespace editor_smoke
 				// And the runtime behind the panel reads the same four, which is
 				// what the viewport draws.
 				auto const& runtime = editor::currentDocument()->runtime();
-				require(runtime.sectorImageSetResourceName() == "SectorAtlas"
+				require(runtime.sectorImageSetResourceName() == "SectorAtlasTiles"
 					&& runtime.objectImageSetResourceName() == "ObjectAtlas"
 					&& runtime.agentImageSetResourceName() == "AgentAtlas"
 					&& runtime.furnitureImageSetResourceName() == "FurnitureAtlas",
@@ -84,7 +85,7 @@ namespace editor_smoke
 				world->setObjectImageSetResourceName("StationObjects");
 				require(world->objectImageSetResourceName() == "StationObjects",
 					"the Objects artwork selection did not reach the World the panel binds to");
-				require(world->sectorImageSetResourceName() == "SectorAtlas",
+				require(world->sectorImageSetResourceName() == "SectorAtlasTiles",
 					"the Sector selection moved with the Objects one");
 				require(world->agentImageSetResourceName() == "AgentAtlas",
 					"the Agent selection moved with the Objects one");
@@ -94,7 +95,8 @@ namespace editor_smoke
 				// repoint is a selection rather than a one-way edit.
 				world->setObjectImageSetResourceName("ObjectAtlas");
 				require(panelSelections(*world) == std::vector<std::string>{
-						"SectorAtlas", "ObjectAtlas", "AgentAtlas", "FurnitureAtlas" },
+						"SectorAtlasTiles", "ObjectAtlas", "AgentAtlas",
+						"FurnitureAtlas" },
 					"putting the Objects selection back did not restore the four defaults");
 			} });
 	}

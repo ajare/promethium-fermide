@@ -17,11 +17,13 @@
 #include <willpower/application/resourcesystem/ImageSetResource.h>
 #include <willpower/application/resourcesystem/Resource.h>
 #include <willpower/application/resourcesystem/ResourceManager.h>
+#include <willpower/application/resourcesystem/TextFileResource.h>
 #include <yaml-cpp/yaml.h>
 
 #include "ObjectTileset.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
+#include "TilesetResources.h"
 
 namespace pf::render
 {
@@ -352,12 +354,23 @@ namespace pf::render
 			try
 			{
 				resource = manager.getResource(name);
-				auto const imageSet = std::dynamic_pointer_cast<
-					resources::ImageSetResource>(resource);
-				if (!imageSet)
-					throw std::runtime_error(name + " is not an ImageSet resource, "
-						"so the sheet installed under it has no artwork to re-read");
-				auto const pixels = imageSet->getImage();
+				// The key names a tileset resource now, and the sheet is the
+				// resource that tileset is paired with (#1133). A key that
+				// resolves to anything else - or to nothing - has no sheet behind
+				// it for this walk to re-read, which is a reportable failure and
+				// not a reason to go looking for one somewhere else.
+				auto const tileset = std::dynamic_pointer_cast<
+					SectorTilesetResource>(resource);
+				if (!tileset)
+					throw std::runtime_error(name + " is not a `SectorTileset` "
+						"resource, so the sheet installed under it has no artwork to "
+						"re-read");
+				auto const sheet = sectorSheetOf(resource);
+				if (!sheet)
+					throw std::runtime_error(name + " declares no `ImageSet` "
+						"dependency, so the sheet installed under it has no pixels to "
+						"re-read");
+				auto const pixels = sheet->getImage();
 				if (!pixels)
 					throw std::runtime_error(name + " has no Image resource to "
 						"re-read its sheet's pixels from");
@@ -366,7 +379,26 @@ namespace pf::render
 				// already current.
 				if (refreshed.insert(pixels.get()).second)
 					manager.refreshResource(pixels);
-				manager.refreshResource(resource);
+				manager.refreshResource(sheet);
+				// Then the authored side, deepest first. The tileset re-parses
+				// whatever its `Content` `TextFile` is holding at the moment it
+				// is created, so the text has to be re-read before the tileset
+				// is refreshed; refreshing the tileset over a stale `TextFile`
+				// would re-parse the bytes that were already there and call the
+				// reload a success.
+				//
+				// This order is written out by hand because the tileset declares
+				// exactly two dependencies and this walk knows both. Reading the
+				// declared list instead of knowing it is #1136; until that lands,
+				// a tileset that grows a third dependency has to have this list
+				// grown with it.
+				auto const content = std::dynamic_pointer_cast<
+					resources::TextFileResource>(tileset->getDependentResource(
+						kTilesetContentDependency));
+				if (content && refreshed.insert(content.get()).second)
+					manager.refreshResource(content);
+				if (refreshed.insert(resource.get()).second)
+					manager.refreshResource(resource);
 			}
 			catch (std::exception const& error)
 			{
@@ -479,31 +511,65 @@ namespace pf::render
 	}
 
 	// The sector-shaped half of the install, shared by the two ways a Sector
-	// sheet goes into the registry (#1091, ADR 0026).
+	// sheet goes into the registry (#1091, ADR 0026, put onto the tileset
+	// resource in #1133).
 	//
 	// Building it apart from installing it is the point: every Sector sheet
 	// must be paired from the artwork the same way, or the same atlas would
 	// look different depending on which path put it on screen. Only the
 	// registry write differs.
 	//
-	// Throws whatever `installAtlasArtwork` throws; the callers catch it
-	// into their diagnostic.
-	SectorTileset AtlasInstaller::buildSectorTileset(std::string const& setName,
-		AtlasResource const& set)
+	// Nothing here reads a file. The authored semantics arrive already parsed
+	// inside the resource, and the pixels arrive already decoded behind its
+	// `ImageSet` dependency, so the pairing is made out of two things that
+	// are both in hand. That is what took the atlas-set registry out of the
+	// Sector install: the manifest said which tileset goes with which sheet,
+	// and now the tileset says it itself.
+	SectorTileset AtlasInstaller::buildSectorTileset(std::string const& slotName,
+		AtlasResource const& tileset)
 	{
+		auto const resource = std::dynamic_pointer_cast<SectorTilesetResource>(
+			tileset);
+		if (!resource)
+			throw std::runtime_error(slotName
+				+ " is not a `SectorTileset` resource, so the Sector slot has no "
+				"authored render semantics to install");
+		// The sheet is not inferred from the tileset's name, and no registry is
+		// consulted to find one. It is the resource the tileset's own manifest
+		// pairs it with, which means a tileset wired to nothing has no sheet to
+		// fall back to and says so.
+		auto const sheet = sectorSheetOf(tileset);
+		if (!sheet)
+			throw std::runtime_error(slotName
+				+ " declares no `ImageSet` dependency, so its tiles have no pixels "
+				"to be cut from");
+		int width{}, height{};
+		auto const regions = atlasPixelRegions(*sheet, width, height);
+		auto const& authored = resource->tileset();
+		// The same pairing helper the object slots go through, with the
+		// authored side already parsed rather than freshly read. It is the
+		// same refusal for the same reason: a region the sheet declares that
+		// the tileset never authored, or that lies outside the sheet's image,
+		// is refused here and lands in the caller's diagnostic as an empty
+		// sheet, which is recoverable and paints magenta.
+		//
+		// The name handed to the pairing is the sheet's, because the two
+		// refusals it makes are both about the sheet: it is the sheet that
+		// declares a region the tileset never authored, and the sheet whose
+		// image a region escapes. The slot name is what the caller prefixes.
+		auto const installed = installAtlasTiles(authored.tiles, regions, width,
+			height, sheet->getQualifiedName());
 		SectorTileset tiles;
-		auto const atlas = installAtlasArtwork(setName, set,
-			AtlasAuthoredFormat::SectorTiles);
-		tiles.width = atlas.width;
-		tiles.height = atlas.height;
+		tiles.width = width;
+		tiles.height = height;
 		// The family travels with the artwork, because the Shuttle and the
 		// Staircase choose their surface from it and from nothing else (#1027).
-		tiles.family = atlas.family;
+		tiles.family = authored.family;
 		// So do the variant counts, because the per-type count is a fact
 		// about the authored set and not something the installed region map
 		// can be asked (#1038).
-		tiles.variantCounts = std::move(atlas.variantCounts);
-		for (auto const& [name, artwork] : atlas.tiles)
+		tiles.variantCounts = authored.variantCounts;
+		for (auto const& [name, artwork] : installed)
 		{
 			// The manifest carries a sector atlas's boundary tiles under a
 			// `boundary-` prefix; the tileset keeps them in its own map under
@@ -515,41 +581,41 @@ namespace pf::render
 			// about every name this loop could put anywhere. The authored file
 			// said which names are frames; routing them apart is the whole of
 			// what that statement was for (#1054).
-			else if (atlas.overlayNames.count(name) > 0)
+			else if (authored.overlayNames.count(name) > 0)
 				tiles.overlays.emplace(name, artwork.region);
 			else tiles.surfaces.emplace(name, artwork.region);
 		}
 		return tiles;
 	}
 
-	void AtlasInstaller::installSectorSlot(std::string const& setName,
-		AtlasResource const& set, std::string& diagnostic)
+	void AtlasInstaller::installSectorSlot(std::string const& slotName,
+		AtlasResource const& tileset, std::string& diagnostic)
 	{
 		SectorTileset tiles;
 		std::string error;
-		try { tiles = buildSectorTileset(setName, set); }
+		try { tiles = buildSectorTileset(slotName, tileset); }
 		catch (std::exception const& exception) { error = exception.what(); }
-		// The sheet goes into the keyed registry under the name it was asked
-		// to install as, and becomes the sheet the draw path draws. A refused
+		// The sheet goes into the keyed registry under the name the slot names
+		// the tileset by, and becomes the sheet the draw path draws. A refused
 		// install gets stored the same way, empty: the reason is the
 		// diagnostic below, and the empty sheet is what the canvas then
 		// paints magenta for (#1087).
-		sectorSheetRegistry().install(setName, std::move(tiles),
+		sectorSheetRegistry().install(slotName, std::move(tiles),
 			kInstalledAtlasTexture);
 		if (!error.empty() && diagnostic.empty()) diagnostic = error;
 	}
 
-	void AtlasInstaller::installSectorSheet(std::string const& setName,
-		AtlasResource const& set, std::string& diagnostic)
+	void AtlasInstaller::installSectorSheet(std::string const& slotName,
+		AtlasResource const& tileset, std::string& diagnostic)
 	{
 		SectorTileset tiles;
 		std::string error;
-		try { tiles = buildSectorTileset(setName, set); }
+		try { tiles = buildSectorTileset(slotName, tileset); }
 		catch (std::exception const& exception) { error = exception.what(); }
 		// Same keyed write, without the drawn role. The sheet resolves under
 		// this name and the sheet on screen stays exactly where the World's
 		// selection put it (#1091, ADR 0026).
-		sectorSheetRegistry().installAlongside(setName, std::move(tiles),
+		sectorSheetRegistry().installAlongside(slotName, std::move(tiles),
 			kInstalledAtlasTexture);
 		if (!error.empty() && diagnostic.empty()) diagnostic = error;
 	}
@@ -566,16 +632,16 @@ namespace pf::render
 			kInstalledAtlasTexture);
 	}
 
-	bool AtlasInstaller::reloadSectorSlot(std::string const& setName,
-		AtlasResource const& set, std::string& diagnostic)
+	bool AtlasInstaller::reloadSectorSlot(std::string const& slotName,
+		AtlasResource const& tileset, std::string& diagnostic)
 	{
 		try
 		{
 			// Built before it is written. The build is the argument, so a build
 			// that throws never reaches the registry write at all: the sheet the
 			// key already holds stays where it is, drawn role and all (#1095).
-			sectorSheetRegistry().install(setName,
-				buildSectorTileset(setName, set), kInstalledAtlasTexture);
+			sectorSheetRegistry().install(slotName,
+				buildSectorTileset(slotName, tileset), kInstalledAtlasTexture);
 			return true;
 		}
 		catch (std::exception const& exception)
@@ -589,13 +655,13 @@ namespace pf::render
 		}
 	}
 
-	bool AtlasInstaller::reloadSectorSheet(std::string const& setName,
-		AtlasResource const& set, std::string& diagnostic)
+	bool AtlasInstaller::reloadSectorSheet(std::string const& slotName,
+		AtlasResource const& tileset, std::string& diagnostic)
 	{
 		try
 		{
-			sectorSheetRegistry().installAlongside(setName,
-				buildSectorTileset(setName, set), kInstalledAtlasTexture);
+			sectorSheetRegistry().installAlongside(slotName,
+				buildSectorTileset(slotName, tileset), kInstalledAtlasTexture);
 			return true;
 		}
 		catch (std::exception const& exception)

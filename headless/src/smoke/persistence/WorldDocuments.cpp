@@ -90,8 +90,11 @@ namespace persistence
 	void worldsDefaultToTheCanonicalAtlases(smoke::Context const&)
 	{
 		core::World fresh("Canonical atlas defaults", 4, 2);
-		require(fresh.sectorImageSetResourceName() == "SectorAtlas",
-			"A new World does not default to SectorAtlas");
+		// The Sector slot names the tileset resource, not the sheet it is cut
+		// from, so the canonical Sector default carries the `Tiles` suffix and
+		// the other three do not (#1133).
+		require(fresh.sectorImageSetResourceName() == "SectorAtlasTiles",
+			"A new World does not default to the SectorAtlas tileset");
 		require(fresh.objectImageSetResourceName() == "ObjectAtlas",
 			"A new World does not default to ObjectAtlas");
 		require(fresh.agentImageSetResourceName() == "AgentAtlas",
@@ -107,14 +110,15 @@ namespace persistence
 		fresh.serialize(*writer, writeData);
 		writer->serialize();
 		auto const base = writer->getSerializedString();
-		for (auto const* field : { "sectorImageSet: SectorAtlas", "objectImageSet: ObjectAtlas",
+		for (auto const* field : { "sectorImageSet: SectorAtlasTiles", "objectImageSet: ObjectAtlas",
 				"agentImageSet: AgentAtlas", "furnitureImageSet: FurnitureAtlas" })
 			require(base.find(field) != std::string::npos,
 				std::string("A new World did not write its default: ") + field);
 
 		auto const roundTripped = loadAtlasDocument(base, "canonical defaults");
-		require(atlasNames(*roundTripped) == expectedNames("SectorAtlas", "ObjectAtlas",
-			"AgentAtlas", "FurnitureAtlas"), "The canonical atlas defaults did not round-trip");
+		require(atlasNames(*roundTripped) == expectedNames("SectorAtlasTiles",
+			"ObjectAtlas", "AgentAtlas", "FurnitureAtlas"),
+			"The canonical atlas defaults did not round-trip");
 		require(roundTripped->getLoadWarnings().empty(),
 			"The canonical atlas defaults warned on load: "
 			+ (roundTripped->getLoadWarnings().empty() ? std::string{} : roundTripped->getLoadWarnings().front()));
@@ -138,8 +142,14 @@ namespace persistence
 		auto const themed = loadAtlasDocument(withAtlases(document,
 			"StationAtlas", "CustomObjects", "CustomAgents", "StationFurnitureAtlas"),
 			"custom theme");
-		require(atlasNames(*themed) == expectedNames("StationAtlas", "CustomObjects",
-			"CustomAgents", "StationFurnitureAtlas"),
+		// The stored Sector name is migrated to the tileset name the slot
+		// now keys by, so a document written before #1133 still names a
+		// resource the slot can resolve. The migration is idempotent: a
+		// name already carrying the suffix is left alone rather than
+		// doubled. The object-shaped slots keep what they named until
+		// #1134 moves them.
+		require(atlasNames(*themed) == expectedNames("StationAtlasTiles",
+			"CustomObjects", "CustomAgents", "StationFurnitureAtlas"),
 			"A themed document did not read back the sets it named");
 		require(themed->getLoadWarnings().empty(),
 			"A themed World warned on load: "
@@ -151,8 +161,8 @@ namespace persistence
 		// second default to remember.
 		auto const unselected = loadAtlasDocument(
 			withAtlases(document, nullptr, nullptr, nullptr, nullptr), "unselected");
-		require(atlasNames(*unselected) == expectedNames("SectorAtlas", "ObjectAtlas",
-			"AgentAtlas", "FurnitureAtlas"),
+		require(atlasNames(*unselected) == expectedNames("SectorAtlasTiles",
+			"ObjectAtlas", "AgentAtlas", "FurnitureAtlas"),
 			"A document naming no atlases did not read the canonical defaults");
 		require(unselected->getLoadWarnings().empty(), "A document naming no atlases warned on load");
 	}

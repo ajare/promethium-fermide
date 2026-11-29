@@ -409,7 +409,7 @@ void setSectorTileset(SectorTileset tileset, TextureId texture)
     // this is standing in for the World's own Sector artwork; the install
     // the application runs names its sheet explicitly (#1087).
     pf::render::sectorSheetRegistry().install(
-        pf::render::kDefaultSectorAtlasName, std::move(tileset), texture);
+        pf::render::kDefaultSectorTilesetName, std::move(tileset), texture);
 }
 void clearSectorTileset() { pf::render::sectorSheetRegistry().clear(); }
 

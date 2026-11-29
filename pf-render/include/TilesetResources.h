@@ -10,6 +10,7 @@
 namespace wp::application::resourcesystem
 {
 	class ResourceManager;
+	class ImageSetResource;
 }
 
 namespace pf::render
@@ -26,6 +27,22 @@ namespace pf::render
 	inline constexpr char const* kSectorTilesetType{ "SectorTileset" };
 	inline constexpr char const* kTilesetContentDependency{ "Content" };
 	inline constexpr char const* kTilesetImageSetDependency{ "ImageSet" };
+
+	// The pixel sheet a Sector slot resource draws from (#1133).
+	//
+	// A `SectorTileset` answers with the `ImageSet` its manifest pairs it
+	// with under the `ImageSet` dependency. The tileset names the sheet and
+	// does not own it, so this looks the dependency up rather than handing
+	// back a copy: the sheet stays one resource with one decoded image,
+	// however many things ask about it.
+	//
+	// A null answer means the resource handed in is not a `SectorTileset`,
+	// or declares no `ImageSet`, or declares one that resolves to nothing.
+	// That is the caller's cue to report the pairing as broken, not to
+	// guess at a sheet.
+	std::shared_ptr<wp::application::resourcesystem::ImageSetResource>
+		sectorSheetOf(
+			std::shared_ptr<wp::application::resourcesystem::Resource> const& slot);
 
 	// The Sector TileSet as a resource (spec #1129, this step #1132).
 	//

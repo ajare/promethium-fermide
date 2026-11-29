@@ -35,6 +35,7 @@
 #include <willpower/application/resourcesystem/ResourceExceptions.h>
 #include <willpower/application/resourcesystem/ResourceFactory.h>
 #include <willpower/application/resourcesystem/TextFileResource.h>
+#include <willpower/application/resourcesystem/ImageSetResource.h>
 
 namespace pf::render
 {
@@ -122,5 +123,20 @@ namespace pf::render
 	{
 		manager.addResourceFactory(new Factory<SectorTilesetResource>(
 			kSectorTilesetType));
+	}
+
+	std::shared_ptr<resources::ImageSetResource> sectorSheetOf(
+		std::shared_ptr<resources::Resource> const& slot)
+	{
+		// Typed, not guessed. A resource that is not a `SectorTileset` has no
+		// sheet to answer with even if it happens to be an `ImageSet` itself,
+		// because the thing being asked is which sheet the tileset is paired
+		// with, and only a tileset declares a pairing (#1133).
+		auto const tileset = std::dynamic_pointer_cast<SectorTilesetResource>(slot);
+		if (!tileset) return nullptr;
+		if (!tileset->hasDependentResource(kTilesetImageSetDependency))
+			return nullptr;
+		return std::dynamic_pointer_cast<resources::ImageSetResource>(
+			tileset->getDependentResource(kTilesetImageSetDependency));
 	}
 }

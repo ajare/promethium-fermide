@@ -42,6 +42,7 @@
 #include "ObjectTileset.h"
 #include "SectorSheetHoldings.h"
 #include "SectorTileset.h"
+#include "TilesetResources.h"
 #include "WorldDrawList.h"
 #include "WorldDrawSegments.h"
 
@@ -254,7 +255,7 @@ namespace
 				resourceDirectory / "Resources.yaml");
 			core::setCatalogResourceResolver(mCatalogResolver);
 
-			mAtlases.sector = requireImageSet("SectorAtlas");
+			mAtlases.sector = requireTileset(mAtlases.sectorName);
 			mAtlases.objects = requireImageSet(mAtlases.objectName);
 			mAtlases.agent = requireImageSet("AgentAtlas");
 			mAtlases.furniture = requireImageSet("FurnitureAtlas");
@@ -285,10 +286,15 @@ namespace
 			, mScene(host.scene)
 		{
 			mAtlases.objects = requireImageSet(mAtlases.objectName);
-			installOptionalAtlas(mAtlases.sector, mAtlases.sectorName, mAtlases.sectorDiagnostic);
-			installOptionalAtlas(mAtlases.agent, mAtlases.agentName, mAtlases.agentDiagnostic);
+			installOptionalAtlas(mAtlases.sector, mAtlases.sectorName,
+				mAtlases.sectorDiagnostic,
+				[this](std::string const& n) { return requireTileset(n); });
+			installOptionalAtlas(mAtlases.agent, mAtlases.agentName,
+				mAtlases.agentDiagnostic,
+				[this](std::string const& n) { return requireImageSet(n); });
 			installOptionalAtlas(mAtlases.furniture, mAtlases.furnitureName,
-				mAtlases.furnitureDiagnostic);
+				mAtlases.furnitureDiagnostic,
+				[this](std::string const& n) { return requireImageSet(n); });
 			installAtlasDefinitions(/*objectsAreMandatory=*/ true);
 		}
 
@@ -469,23 +475,30 @@ namespace
 		// which is what the canvas draws.
 		std::string selectSectorImageSet(std::string const& name)
 		{
+			// The Sector slot takes up a `SectorTileset`, not the pixel sheet,
+			// and the sheet comes out of that resource's `ImageSet`
+			// dependency (#1133). The selection shape is the other three's;
+			// only the kind taken up differs.
 			return selectImageSet(mAtlases.sectorName, mAtlases.sector,
 				mAtlases.sectorDiagnostic, name,
-				[this] { installSectorSlotArtwork(); });
+				[this] { installSectorSlotArtwork(); },
+				[this](std::string const& n) { return requireTileset(n); });
 		}
 
 		std::string selectAgentImageSet(std::string const& name)
 		{
 			return selectImageSet(mAtlases.agentName, mAtlases.agent,
 				mAtlases.agentDiagnostic, name,
-				[this] { installAgentSlotArtwork(); });
+				[this] { installAgentSlotArtwork(); },
+				[this](std::string const& n) { return requireImageSet(n); });
 		}
 
 		std::string selectFurnitureImageSet(std::string const& name)
 		{
 			return selectImageSet(mAtlases.furnitureName, mAtlases.furniture,
 				mAtlases.furnitureDiagnostic, name,
-				[this] { installFurnitureSlotArtwork(); });
+				[this] { installFurnitureSlotArtwork(); },
+				[this](std::string const& n) { return requireImageSet(n); });
 		}
 
 		// The fourth atlas selection (#1022). Unlike the other three, a bad
@@ -498,7 +511,8 @@ namespace
 		{
 			return selectImageSet(mAtlases.objectName, mAtlases.objects,
 				mAtlases.objectDiagnostic, name,
-				[this] { installObjectSlotArtwork(); });
+				[this] { installObjectSlotArtwork(); },
+				[this](std::string const& n) { return requireImageSet(n); });
 		}
 
 		// Reloads the artwork this stack draws from, off disk, definitions
@@ -558,7 +572,7 @@ namespace
 			if (!mAtlases.sector)
 			{
 				mAtlases.sectorDiagnostic.clear();
-				try { mAtlases.sector = requireImageSet(mAtlases.sectorName); }
+				try { mAtlases.sector = requireTileset(mAtlases.sectorName); }
 				catch (std::exception const& error)
 				{
 					mAtlases.sectorDiagnostic = error.what();
@@ -700,10 +714,10 @@ namespace
 		// its MPP declaration if it is ever selected again. A reload is not
 		// this - see `reloadImageSets`, which has to treat all four slots as
 		// one operation because of the shared `Image`.
-		template <typename Install>
+		template <typename Install, typename Load>
 		std::string switchImageSet(std::string const& name,
 			resources::ResourcePtr& slotResource, std::string& slotDiagnostic,
-			Install const& installSlot)
+			Install const& installSlot, Load const& loadSlot)
 		{
 			for (auto& slot : mSlots) remove(slot);
 			mSlots.clear();
@@ -711,7 +725,7 @@ namespace
 			slotDiagnostic.clear();
 			if (slotResource) mResources->releaseResource(slotResource);
 			slotResource.reset();
-			try { slotResource = requireImageSet(name); }
+			try { slotResource = loadSlot(name); }
 			catch (std::exception const& error) { slotDiagnostic = error.what(); }
 			installSlot();
 			return slotDiagnostic;
@@ -727,14 +741,15 @@ namespace
 		// selection that names what the slot already holds costs nothing. A
 		// reload asks for the round trip explicitly, because for it the name
 		// not changing is the whole point.
-		template <typename Install>
+		template <typename Install, typename Load>
 		std::string selectImageSet(std::string& slotName,
 			resources::ResourcePtr& slotResource, std::string& slotDiagnostic,
-			std::string const& name, Install const& installSlot)
+			std::string const& name, Install const& installSlot, Load const& loadSlot)
 		{
 			if (name == slotName) return slotDiagnostic;
 			slotName = name;
-			return switchImageSet(name, slotResource, slotDiagnostic, installSlot);
+			return switchImageSet(name, slotResource, slotDiagnostic, installSlot,
+				loadSlot);
 		}
 
 		// A mandatory viewport atlas. Anything that is not a loadable ImageSet
@@ -747,14 +762,27 @@ namespace
 			return pf::render::loadImageSet(*mResources, name);
 		}
 
+		// The Sector slot's take-up: one `SectorTileset`, and nothing else
+		// (#1133). The pixel sheet is not taken up here as a separate
+		// resource - the tileset's `ImageSet` dependency is created and
+		// loaded with it, and is what the draw path resolves the pixels out
+		// of. A name that is not a `SectorTileset` is refused rather than
+		// quietly treated as a sheet, because a slot that would take either
+		// is a slot with two answers to what it names.
+		resources::ResourcePtr requireTileset(std::string const& name)
+		{
+			return pf::render::loadSectorTileset(*mResources, name);
+		}
+
 		// A host-bound atlas the host can live without. A failure leaves the set
 		// unset - which installs an empty tileset and paints magenta - and keeps
 		// the reason for the caller instead of throwing through the host's
 		// start-up.
+		template <typename Load>
 		void installOptionalAtlas(resources::ResourcePtr& destination,
-			std::string const& name, std::string& diagnostic)
+			std::string const& name, std::string& diagnostic, Load const& loadSlot)
 		{
-			try { destination = requireImageSet(name); }
+			try { destination = loadSlot(name); }
 			catch (std::exception const& error) { diagnostic = error.what(); }
 		}
 
@@ -832,6 +860,22 @@ namespace
 			return imageSet->getImage()->getMppResource();
 		}
 
+		// The pixels behind what a Sector slot or a held Sector sheet names
+		// (#1133). What those resources are is a `SectorTileset`, and the
+		// pixels live behind the `ImageSet` it is paired with, so the sheet
+		// is resolved out of the dependency before the texture is asked
+		// for. A resource that is not a tileset, or pairs with nothing, or
+		// has no decoded image behind that, answers with nothing - which is
+		// the same "no pixels" the caller already handles for a missing
+		// `ImageSet`.
+		static mpp::ResourcePtr sectorPixels(
+			resources::ResourcePtr const& slot)
+		{
+			auto const sheet = pf::render::sectorSheetOf(slot);
+			if (!sheet || !sheet->getImage()) return {};
+			return sheet->getImage()->getMppResource();
+		}
+
 		// The GPU texture one recorded Sector sheet's pixels sit behind
 		// (#1089).
 		//
@@ -856,14 +900,14 @@ namespace
 		mpp::ResourcePtr sectorSheetTexture(std::string const& identity)
 		{
 			if (identity.empty() || identity == mAtlases.sectorName)
-				return imageSetTexture(mAtlases.sector);
+				return sectorPixels(mAtlases.sector);
 			if (auto const held = mSectorSheets.find(identity))
-				return imageSetTexture(held);
-			auto const fallback = imageSetTexture(mAtlases.sector);
+				return sectorPixels(held);
+			auto const fallback = sectorPixels(mAtlases.sector);
 			if (!pf::render::sectorSheetRegistry().find(identity)) return fallback;
 			try
 			{
-				auto const pixels = imageSetTexture(
+				auto const pixels = sectorPixels(
 					mSectorSheets.hold(*mResources, identity));
 				if (!pixels)
 				{
