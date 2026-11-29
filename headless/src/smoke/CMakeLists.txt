@@ -567,6 +567,20 @@ pf_add_smoke_contract(NAME smoke-persistence-contract COMMAND ${CMAKE_COMMAND}
     "-DPERSISTENCE=$<TARGET_FILE:pf-smoke-persistence>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/PersistenceContract.cmake")
 set_tests_properties(smoke-persistence-contract PROPERTIES LABELS "harness;core" TIMEOUT 60)
+# The resource system's own surface, checked against the manifest the
+# application ships. Nothing here renders, so nothing here needs the
+# renderer: the dependency list is filled while manifest records are
+# turned into resources, before anything is created, loaded or decoded.
+# `Willpower.Application` is the thing under test; core is here for the
+# YAML reader that reads the declared side of the comparison.
+pf_add_smoke_module(pf-smoke-resources
+    NAME resources
+    SOURCES
+        resources/DependencyList.cpp resources/Main.cpp
+    LIBRARIES promethium-fermide-core Willpower.Application
+    LABELS core
+    TIMEOUT 30
+)
 pf_add_smoke_module(pf-smoke-render
     NAME render
     SOURCES

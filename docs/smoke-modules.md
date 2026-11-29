@@ -16,7 +16,11 @@ The last Marker identity and two-sided Door Button suites belong to World (#305)
 see the [ownership manifest](smoke-migration-manifest.md). The game-facing
 `WorldRuntime` boundary added its own module (#964), the first to drive a World
 only through the shared `pf-game-runtime` library rather than constructing one
-inline. The legacy executable is now a
+inline. A `resources` module was added for the resource system's own surface
+(#1130): it stages the shipped manifest into a throwaway directory and reads
+what a `Resource` depends on straight off it, which needs no renderer, no
+decoded image and no application-tier resource factories.
+The legacy executable is now a
 [dispatch-only compatibility orchestrator](headless-compatibility.md).
 Use direct modules or CTest for coverage without deprecation warnings. The
 complete active Linux matrix is documented in
