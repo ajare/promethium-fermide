@@ -60,7 +60,6 @@ enum class SectorTilesetFamily
 // never half authored and half installed.
 struct SectorTileset
 {
-    std::filesystem::path image;
     int width{}, height{};
     // The family the file's `version` puts it in. A set built by hand - a
     // test fixture, or an install that never reached its authored file -
@@ -109,7 +108,6 @@ struct SectorTileset
 // deliberate: the way to get a drawable Sector sheet is to install one.
 struct AuthoredSectorTileset
 {
-    std::filesystem::path image;
     int width{}, height{};
     SectorTilesetFamily family{ SectorTilesetFamily::Old };
     // Every tile the sheet authors, base and variant alike, with its cell
@@ -137,6 +135,28 @@ struct AuthoredSectorTileset
     // The tiles authored under `overlays` rather than `sprites` (#1054):
     // the doorframes, which are tiles of the atlas but not Sector surfaces.
     std::set<std::string> overlayNames;
+    // Parses tileset content that is already in memory. This is the loader;
+    // the path-taking form below is the wrapper that reads a file and calls
+    // it.
+    //
+    // This is the seam that lets a tileset arrive from somewhere other than
+    // a file the loader opens - a resource's text content, a string a
+    // check built - without a second parser beside the first. Every
+    // validation above is this function's, and every refusal it throws is
+    // the refusal the file form threw.
+    //
+    // `source` is what a refusal names as the content it came from, and
+    // the path form passes the file's own name. Text has no file, so it
+    // passes nothing and the refusal says what is wrong without naming a
+    // file that does not exist; whoever supplied the text owns the name,
+    // which is the resource that read it.
+    static AuthoredSectorTileset loadFromText(std::string const& text,
+        std::string const& source = {});
+    // Reads `path` and parses what it holds. Kept as the entry point every
+    // existing caller uses, and kept as a read-and-delegate wrapper on
+    // purpose: a check that wants to read authored content independently
+    // of whatever installs it - so a misparse cannot be agreed with itself
+    // from both sides - reads it here.
     static AuthoredSectorTileset load(std::filesystem::path const& path);
 };
 // Installs `tileset` as the default Sector sheet, under the default atlas

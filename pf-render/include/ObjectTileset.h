@@ -23,7 +23,6 @@ using ObjectSprite = TileArtwork;
 // way to get a drawable object atlas is to install one.
 struct AuthoredObjectTileset
 {
-    std::filesystem::path image;
     int width{}, height{};
     // Every sprite the sheet authors, base and variant alike, with its cell
     // and its content measured inside that cell.
@@ -43,6 +42,17 @@ struct AuthoredObjectTileset
     // per tile (version 2). A version 1 set derives them from each tile's
     // content rect instead, and so makes no declaration to check (#1022).
     bool declaresRenderSemantics{ false };
+    // Parses tileset content that is already in memory. This is the
+    // loader; the path-taking form below reads a file and calls it.
+    //
+    // It takes no source name because its refusals name the tile at fault
+    // and never the file it was written in - unlike the sector loader,
+    // which carries the file name through its version 2 refusals. Every
+    // validation and every message is the one the file form produced.
+    static AuthoredObjectTileset loadFromText(std::string const& text);
+    // Reads `path` and parses what it holds, delegating to the text form.
+    // Kept so every existing caller - including the checks that read
+    // authored content independently of the install - is unchanged.
     static AuthoredObjectTileset load(std::filesystem::path const& path);
 };
 
@@ -52,7 +62,6 @@ struct AuthoredObjectTileset
 // on the far side of an install.
 struct ObjectTileset
 {
-    std::filesystem::path image;
     int width{}, height{};
     std::map<std::string, ObjectSprite> sprites;
     // How many variants each base sprite declared, carried across the

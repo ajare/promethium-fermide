@@ -22,6 +22,7 @@ int main(int argc, char** argv)
 	render_smoke::registerObjectAtlas(checks);
 	render_smoke::registerFurnitureAtlas(checks);
 	render_smoke::registerSectorAtlas(checks);
+	render_smoke::registerTilesetLoaders(checks);
 	render_smoke::registerSectorSurfaceDrawContract(checks);
 	render_smoke::registerSectorSurfacePerCellResolution(checks);
 	render_smoke::registerSectorSurfaceBottomClip(checks);

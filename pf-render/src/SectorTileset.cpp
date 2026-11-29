@@ -1,6 +1,7 @@
 #include "SectorTileset.h"
 #include "AtlasInstall.h"
 #include "AuthoredTileGrid.h"
+#include "TilesetFileText.h"
 #include "core/Defines.h"
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
@@ -24,6 +25,19 @@ namespace {
 bool sheetHasArtwork(pf::render::InstalledSectorSheet const* sheet)
 {
     return sheet != nullptr && sheet->installed();
+}
+
+// Ends a refusal with the name of the content it came from, the way these
+// messages have always named the file. Content read from a file passes that
+// file's name and reads exactly as it always did; content handed over as
+// text has no file to name, and the caller that supplied it - the resource
+// that read the text - is the thing that knows a name worth printing, so
+// the clause is left off rather than filled with a placeholder that names
+// nothing. What the refusal says is unchanged either way; only the naming
+// clause depends on where the bytes came from.
+std::string fromSource(std::string const& message, std::string const& source)
+{
+    return source.empty() ? message : message + " ('" + source + "')";
 }
 
 // The twelve surface-bearing Sector types. Each fills its own full-cell
@@ -65,22 +79,21 @@ constexpr std::array<char const*, 12> kSectorSurfaces{ "room", "corridor",
 // that stays exactly where it was - but it is now the author's placement
 // rather than the loader's rule, which is what lets it be moved without
 // moving this file.
-AuthoredSectorTileset loadVersion2SectorTileset(std::filesystem::path const& path,
+AuthoredSectorTileset loadVersion2SectorTileset(std::string const& source,
     YAML::Node const& root)
 {
     if (root["boundaries"].IsDefined())
-        throw std::runtime_error("A version 2 sector tileset declares no boundary "
-            "strips; every Sector edge draws the primitive line ('"
-            + path.filename().string() + "')");
+        throw std::runtime_error(fromSource("A version 2 sector tileset declares "
+            "no boundary strips; every Sector edge draws the primitive line",
+            source));
     // `variants` is a per-sprite key. Written on the file it would read as a
     // set-wide count with no base to descend from, which is not what the key
     // means, so it is refused rather than given a meaning nobody wrote.
     if (root["variants"].IsDefined())
-        throw std::runtime_error("`variants` is declared on a base sprite, not on "
-            "the file; each family descends from the sprite that stated it ('"
-            + path.filename().string() + "')");
+        throw std::runtime_error(fromSource("`variants` is declared on a base "
+            "sprite, not on the file; each family descends from the sprite that "
+            "stated it", source));
     AuthoredSectorTileset result;
-    result.image = path.parent_path() / root["image"].as<std::string>();
     result.family = SectorTilesetFamily::New;
     // A Sector surface and a doorframe are the same shape of thing - one
     // full cell at the cell's anchor, drawn once per World cell - so the
@@ -158,9 +171,8 @@ AuthoredSectorTileset loadVersion2SectorTileset(std::filesystem::path const& pat
         auto const overlayGrid = loadAuthoredTileGrid(root, true,
             "sector overlay", AuthoredVariantFamilies::Refused, "overlays");
         if (overlayGrid.width != grid.width || overlayGrid.height != grid.height)
-            throw std::runtime_error("A sector tileset's overlays are authored "
-                "on the same sheet as its surfaces ('" + path.filename().string()
-                + "')");
+            throw std::runtime_error(fromSource("A sector tileset's overlays are "
+                "authored on the same sheet as its surfaces", source));
         // The sector format gives every tile a cell of its own, and the two
         // maps share one sheet, so a cell claimed twice is one cell drawn
         // twice and which picture wins would come down to draw order rather
@@ -177,11 +189,11 @@ AuthoredSectorTileset loadVersion2SectorTileset(std::filesystem::path const& pat
                         && entry.second.row == overlayCell.row;
                 });
             if (clash != result.cells.end())
-                throw std::runtime_error("Sector overlay '" + overlayName
+                throw std::runtime_error(fromSource("Sector overlay '" + overlayName
                     + "' is placed at cell " + std::to_string(overlayCell.column)
                     + ", " + std::to_string(overlayCell.row) + ", which '"
-                    + clash->first + "' already occupies on the same sheet ('"
-                    + path.filename().string() + "')");
+                    + clash->first + "' already occupies on the same sheet",
+                    source));
             result.cells.emplace(overlayName, overlayCell);
         }
         for (auto const& [name, artwork] : overlayGrid.tiles) {
@@ -310,15 +322,16 @@ void drawSurfaceCell(WorldDrawList* list,
 }
 }
 
-AuthoredSectorTileset AuthoredSectorTileset::load(std::filesystem::path const& path)
+AuthoredSectorTileset AuthoredSectorTileset::loadFromText(std::string const& text,
+    std::string const& source)
 {
-    auto root = YAML::LoadFile(path.string());
+    auto root = YAML::Load(text);
     int const version = root["version"].as<int>();
     // Version 1 is the draft's irregular-rectangle format: explicit regions
     // for seven surfaces and four boundary strips. Version 2 is the authored
     // grid, carries no boundary artwork at all, and names every one of the
     // ten surface-bearing Sector types (#1017).
-    if (version == 2) return loadVersion2SectorTileset(path, root);
+    if (version == 2) return loadVersion2SectorTileset(source, root);
     if (version != 1)
         throw std::runtime_error("Unsupported sector tileset version");
     // The version 1 format has no variant families: its surfaces are bare
@@ -326,11 +339,10 @@ AuthoredSectorTileset AuthoredSectorTileset::load(std::filesystem::path const& p
     // family nothing derives. Refused rather than ignored, because an ignored
     // declaration reads as one that worked (#1038).
     if (root["variants"].IsDefined())
-        throw std::runtime_error("A version 1 sector tileset has no variant families; "
-            "`variants` is a version 2 base-sprite key ('" + path.filename().string()
-            + "')");
+        throw std::runtime_error(fromSource("A version 1 sector tileset has no "
+            "variant families; `variants` is a version 2 base-sprite key",
+            source));
     AuthoredSectorTileset result;
-    result.image = path.parent_path() / root["image"].as<std::string>();
     // The draft family. Stated rather than left to the default so the two
     // loaders each say which family they produce (#1027).
     result.family = SectorTilesetFamily::Old;
@@ -378,6 +390,16 @@ AuthoredSectorTileset AuthoredSectorTileset::load(std::filesystem::path const& p
     for (auto name : {"floor", "ceiling", "left", "right"})
         if (!result.boundaryNames.count(name)) throw std::runtime_error("Missing sector boundary: " + std::string(name));
     return result;
+}
+
+AuthoredSectorTileset AuthoredSectorTileset::load(std::filesystem::path const& path)
+{
+    // The wrapper, and nothing more: read the file, hand the text to the
+    // loader, and let the file's own name ride along so a refusal still
+    // says which file was refused. Every check that reads a tileset by
+    // path comes through here, so the path form and the text form cannot
+    // drift into being two parsers (#1131).
+    return loadFromText(readTilesetFile(path), path.filename().string());
 }
 
 void setSectorTileset(SectorTileset tileset, TextureId texture)

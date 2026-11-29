@@ -1,5 +1,6 @@
 #include "ObjectTileset.h"
 #include "AuthoredTileGrid.h"
+#include "TilesetFileText.h"
 #include "core/Defines.h"
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
@@ -16,9 +17,9 @@ TextureId agentTextureId{};
 ObjectTileset furniture;
 TextureId furnitureTextureId{};
 }
-AuthoredObjectTileset AuthoredObjectTileset::load(std::filesystem::path const& path)
+AuthoredObjectTileset AuthoredObjectTileset::loadFromText(std::string const& text)
 {
-    auto root = YAML::LoadFile(path.string());
+    auto root = YAML::Load(text);
     int const version = root["version"].as<int>();
     // Version 1 declares a region per tile. Version 2 adds the render offset
     // and the drawn size, so a tile's visual extent is authored rather than
@@ -28,7 +29,6 @@ AuthoredObjectTileset AuthoredObjectTileset::load(std::filesystem::path const& p
         throw std::runtime_error("Unsupported object tileset version");
     AuthoredObjectTileset result;
     result.declaresRenderSemantics = version >= 2;
-    result.image = path.parent_path() / root["image"].as<std::string>();
     // The grid resolution is shared with the sector atlas, which authors the
     // same cell-and-content shape (#1017).
     //
@@ -101,6 +101,15 @@ AuthoredObjectTileset AuthoredObjectTileset::load(std::filesystem::path const& p
             if (!result.sprites.count(name)) throw std::runtime_error("Missing object sprite: " + std::string(name));
     }
     return result;
+}
+
+AuthoredObjectTileset AuthoredObjectTileset::load(std::filesystem::path const& path)
+{
+    // The wrapper, and nothing more: read the file and hand the text to the
+    // loader. Every caller that names a tileset by path comes through here,
+    // so the path form and the text form cannot drift into being two
+    // parsers (#1131).
+    return loadFromText(readTilesetFile(path));
 }
 void setObjectTileset(ObjectTileset tileset, TextureId texture)
 {
