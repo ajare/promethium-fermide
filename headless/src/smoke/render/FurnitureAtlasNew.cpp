@@ -12,7 +12,7 @@
 //
 // The artwork is installed the way the render stack installs it - pixel
 // regions from the `ImageSet` the application manifest declares, render
-// semantics from the authored tileset the atlas-set registry names for it -
+// semantics from the authored tileset the manifest pairs with that sheet -
 // so these checks exercise the same pairing the application does.
 // Everything is asserted on the recorded WorldDrawList command vector, the
 // stable CPU seam ADR 0010 names, and on the refusal a malformed catalogue

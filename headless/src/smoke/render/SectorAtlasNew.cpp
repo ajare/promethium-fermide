@@ -673,9 +673,9 @@ namespace
 		}
 		// The manifest pairs this sheet with a `SectorTileset` resource, and
 		// that resource's `Content` `TextFile` is the authored file the
-		// generator wrote. This is the fact the atlas-set registry used to
-		// state alongside the manifest's own, read once from the declaration
-		// the application actually runs on (#1139).
+		// generator wrote. This is the fact the side table #1140 deleted used
+		// to state a second time; it is read once from the declaration the
+		// application actually runs on (#1139, #1140).
 		auto const pairing = sectorPairing(context);
 		require(pairing.tilesetType == pf::render::kSectorTilesetType,
 			"The manifest does not pair SectorAtlas with a `SectorTileset`");

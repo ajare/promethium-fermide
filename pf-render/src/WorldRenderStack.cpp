@@ -694,9 +694,10 @@ namespace
 		// directly: the four loaded `ImageSet`s, the name each slot is
 		// installed under, and the diagnostic each install leaves behind.
 		//
-		// The installer is a member rather than a call because it caches: the
-		// atlas-set registry is parsed once for this stack's lifetime and every
-		// install after the first reads the parsed value (#1035).
+		// The installer is a member rather than a call because it is the
+		// object that owns the four slots' install state and their diagnostics
+		// across the stack's lifetime; a fresh one per frame would have nothing
+		// to compare the next install against (#1035).
 		void installAtlasDefinitions(bool objectsAreMandatory)
 		{
 			mAtlasInstaller.installAll(mAtlases, objectsAreMandatory);
@@ -967,9 +968,10 @@ namespace
 		// slot's default is the set every World drew from before the choice
 		// existed (#1022).
 		pf::render::ViewportAtlasSlots mAtlases;
-		// The install path this stack installs through, and the cache that goes
-		// with it: the atlas-set registry is parsed once here rather than once
-		// per atlas per install (#1035).
+		// The install path this stack installs through, kept as a member so the
+		// four slots' install state and diagnostics live as long as the slots
+		// they describe (#1035). It reads no files, so there is no cache here
+		// to keep honest.
 		pf::render::AtlasInstaller mAtlasInstaller;
 		// Every Sector sheet beyond the one the Sector slot carries that this
 		// stack has taken up in order to bind a batch to it (#1089), held
@@ -1092,9 +1094,8 @@ std::string selectWorldObjectImageSet(std::string const& name)
 // the destroy is what clears Willpower's created flag, and without it the
 // create short-circuits and the PNG is never read again - so the texture is
 // rebuilt from the file as it is now. Each slot's authored tileset is read
-// again and re-paired with the `ImageSet`'s regions, and the atlas-set
-// registry is re-parsed rather than served from the cache this stack has
-// been installing from.
+// again and re-paired with the `ImageSet`'s regions, so the pairing is made
+// from what was just read rather than from what this stack last installed.
 //
 // Returns a diagnostic naming every slot that failed to reload, one per
 // line; empty means all four came back. A failed slot keeps its own

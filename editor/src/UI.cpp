@@ -5850,8 +5850,8 @@ void renderDocumentToolbar(editor::DocumentPtr& document)
 
 	// Reloads the artwork the open World draws from, definitions and images
 	// both: every installed Sector sheet plus the Objects, Agent and Furniture
-	// atlases, and the authored tilesets and the atlas-set registry that pair
-	// them. It is a toolbar action rather
+	// atlases, and the authored tilesets that pair them. It is a toolbar
+	// action rather
 	// than a panel one because the person who just repainted a sheet or edited
 	// a tileset wants it one click from anywhere, without reopening the World
 	// panel to find it.

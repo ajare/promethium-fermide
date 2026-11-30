@@ -108,7 +108,7 @@ namespace
 		std::string sheet;
 		std::string content;
 		std::string contentLocation;
-		// `sector` or `object`, following the atlas-set registry's kind.
+		// `sector` or `object`, following the tileset record's type.
 		std::string kind;
 	};
 

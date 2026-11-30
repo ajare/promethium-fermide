@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <filesystem>
 #include <map>
 #include <memory>
 #include <set>
@@ -25,12 +24,19 @@ namespace wp::application::resourcesystem
 // manifest by #1030).
 //
 // This is the code `WorldRenderStack` runs to turn the application's registered
-// `ImageSet` resources into the four viewport tilesets. It is kept out of the
+// tileset resources into the four viewport tilesets. It is kept out of the
 // render stack class for one reason: the stack cannot exist without a live OpenGL
 // context, and nothing in the install path needs one. The pairing is pure CPU -
-// a decoded `ImageSet` on one side, an authored tileset YAML file on the other -
-// so taking it out of the class is what lets a headless check drive the very
-// functions the application runs instead of re-implementing them beside it.
+// a decoded `ImageSet` on one side, the authored tileset a resource already
+// parsed on the other - so taking it out of the class is what lets a headless
+// check drive the very functions the application runs instead of
+// re-implementing them beside it.
+//
+// The install reads no files. Everything it pairs was read on the way in: the
+// sheet decoded behind its `Image` resource, the render semantics parsed into
+// the tileset resource the manifest named. Since #1140 there is no second
+// statement of the atlas-to-tileset pairing left for the install to go and
+// consult, and no read counter to notice if one ever comes back.
 //
 // That distinction is the whole point. Every install assertion written before
 // #1030 called `installAtlasTiles()` by hand, which proved the helper while the
@@ -49,43 +55,6 @@ namespace pf::render
 	// out. Named here so the install path's signature says what it installs
 	// without pulling the Willpower resource headers into every includer.
 	using AtlasResource = std::shared_ptr<wp::application::resourcesystem::Resource>;
-
-	// Which authored tileset format sits behind an atlas. Both produce the same
-	// render semantics; only the file shape differs.
-	enum class AtlasAuthoredFormat { ObjectTiles, SectorTiles };
-
-	// One viewport atlas as the install path read it: the pixel regions its
-	// `ImageSet` declares, each paired with the render semantics the authored
-	// tileset declares under the same tile name.
-	struct InstalledAtlas
-	{
-		int width{}, height{};
-		TileArtworkMap tiles;
-		// Whether the authored tileset declared its own drawn size and render
-		// offset, which is what makes it checkable against the Objects
-		// contract (#1022).
-		bool declaresRenderSemantics{ false };
-		// The artwork family the authored set belongs to, carried through for
-		// the Sector slot, which gates the surfaces its own-tile types wear on
-		// the family the artwork was authored in (#1027). The object-shaped
-		// slots read nothing from it: an object tileset's version says nothing
-		// about which surface a Sector type wears.
-		SectorTilesetFamily family{ SectorTilesetFamily::Old };
-		// How many variants each base surface declared (#1038). Carried with
-		// the artwork for the same reason the family is: the count is authored
-		// in the tileset, and by the time the install is over a map of regions
-		// says nothing about what was declared above them. Empty for every set
-		// that derives no families, which is the honest answer rather than a
-		// missing one.
-		std::map<std::string, int> variantCounts;
-		// The names the authored sector set put in its `overlays` map
-		// (#1054). The `ImageSet` has no kind column - every entry it declares
-		// is just a named pixel region - so which of them are doorframes and
-		// which are Sector surfaces is a fact only the authored tileset holds.
-		// The Sector slot routes them apart with this; every other slot reads
-		// nothing from it.
-		std::set<std::string> overlayNames;
-	};
 
 	// The tileset resource the viewport's Sector slot carries when nothing has
 	// selected another, and the name the default Sector sheet installs
@@ -124,68 +93,6 @@ namespace pf::render
 		std::string objectDiagnostic;
 		std::string agentDiagnostic;
 		std::string furnitureDiagnostic;
-	};
-
-	// The authored tileset one atlas installs from: the file the registry
-	// names for it, resolved against the registry's own directory, and the
-	// authored format that file is written in.
-	struct AuthoredAtlasSet
-	{
-		AtlasAuthoredFormat format{};
-		std::filesystem::path path{};
-	};
-
-	// The atlas-set registry (`atlas-sets.yaml`) as a parsed value (#1035).
-	//
-	// The registry is small, static while the application runs, and asked on
-	// every atlas install. Reading it off disk once per atlas per install was
-	// what #1035 named: eight YAML reads for one artwork switch, four of them
-	// the same registry file. Parsing it once into this type is what removes
-	// that. The value is owned by whoever parses it - one per render stack,
-	// held by the `AtlasInstaller` below - rather than cached process-wide,
-	// so there is no invalidation rule to keep and no lifetime question to
-	// answer.
-	//
-	// An entry is kept as the two strings the file writes rather than as a
-	// resolved set. An entry that names no tileset, or a kind nothing loads,
-	// is that one atlas's problem: refusing the whole registry over it would
-	// take the three slots that work down with it, which is a worse failure
-	// than the one being reported.
-	class AtlasSetRegistry
-	{
-	public:
-		struct Entry
-		{
-			// `sector` or `object`, as written.
-			std::string kind;
-			// The tileset file, relative to the registry's own directory.
-			std::string tileset;
-		};
-
-		// Parses `path`. Throws `std::runtime_error` when the file cannot be
-		// read, or when it carries no `sets` map of atlas name to entry.
-		static AtlasSetRegistry load(std::filesystem::path const& path);
-
-		// The file this was parsed from, named in every refusal this raises.
-		std::filesystem::path const& path() const { return mPath; }
-
-		// The entry written for one atlas name, or nullptr when the registry
-		// writes none for it - including when it writes something that is not
-		// a map, which is no entry as far as the install is concerned.
-		Entry const* find(std::string const& atlasName) const;
-
-		// How many atlases the registry writes an entry for.
-		std::size_t size() const { return mEntries.size(); }
-
-		// The authored set `atlasName`'s entry resolves to. Throws
-		// `std::runtime_error` naming `atlasName` when no entry names it, when
-		// its tileset is empty, or when its kind is neither `sector` nor
-		// `object`.
-		AuthoredAtlasSet require(std::string const& atlasName) const;
-
-	private:
-		std::filesystem::path mPath;
-		std::map<std::string, Entry> mEntries;
 	};
 
 	// One Sector sheet as the install path holds it: the atlas name it was
@@ -301,68 +208,17 @@ namespace pf::render
 	// name resolves to, and which one the draw path would draw.
 	SectorSheetRegistry& sectorSheetRegistry();
 
-	// What one `AtlasInstaller` has read from disk since it was made (#1035).
+	// The install path, one per render stack (#1035).
 	//
-	// This is the instrumented seam the install checks read. "The registry is
-	// parsed once per stack" and "selecting one atlas re-reads only that
-	// atlas's tileset" are claims about how many files the install touches,
-	// and with no count they can only be eyeballed - which is exactly how
-	// eight reads per switch stayed invisible. Counts are kept per install
-	// attempt rather than per success: a read that failed still cost the read.
-	struct AtlasInstallReads
-	{
-		// Reads of the atlas-set registry itself.
-		std::size_t registryParses{};
-		// Reads of authored tileset files, in total and per atlas name. A
-		// slot install that re-read a tileset it did not change shows up as
-		// a count that moved when nothing of that slot's did.
-		std::size_t tilesetLoads{};
-		std::map<std::string, std::size_t> tilesetLoadsByAtlas;
-	};
-
-	// The install path with its caches: one per render stack (#1035).
-	//
-	// The installer holds the atlas-set registry parsed once and the read
-	// counts, and it exposes each viewport slot as its own install entry
-	// point, so a selection change installs the slot that changed instead of
-	// walking all four. Every install still goes through `installAtlasArtwork`
-	// - the two authorities are read the same way for all four slots - but
-	// only for the slot that was asked for.
+	// The installer exposes each viewport slot as its own install entry point,
+	// so a selection change installs the slot that changed instead of walking
+	// all four. It holds no cache of anything read from disk, because it reads
+	// nothing from disk: every install pairs a decoded `ImageSet` with the
+	// authored tileset the resource manager had already parsed into the
+	// resource the slot names (#1140).
 	class AtlasInstaller
 	{
 	public:
-		// The registry that governs `resource`: the `atlas-sets.yaml` beside
-		// the manifest that declared it. Parsed the first time it is asked
-		// for and reused by every later install through this installer.
-		// Throws `std::runtime_error` when it cannot be read.
-		AtlasSetRegistry const& registryFor(
-			wp::application::resourcesystem::Resource const& resource);
-
-		// The pairing half of the install path, and the only place a drawn
-		// region is chosen.
-		//
-		// Pixel regions come from the atlas's `ImageSet` resource - the
-		// runtime pixel-region contract ADR 0010 names, and the only place a
-		// drawn region is taken from. The render semantics that go with each
-		// tile come from the authored tileset that the atlas-set registry
-		// names for this atlas, under the `tileset` option. Nothing here
-		// derives a drawn size from a domain object's geometry, and nothing
-		// pairs a colour with a tile: what a tile looks like is the artwork
-		// the sheet carries.
-		//
-		// The pairing itself is done by `installAtlasTiles()`: it walks the
-		// `ImageSet`'s regions and takes only the render semantics from the
-		// tileset. A region that escapes the atlas image, and a tile the
-		// `ImageSet` declares that the tileset never authored, are both
-		// refused there rather than installed as artwork that samples outside
-		// the sheet (#1025).
-		//
-		// Throws `std::runtime_error` when `set` is not a loadable `ImageSet`,
-		// when the atlas-set registry does not name an authored tileset of
-		// `format` for it, or when the two cannot be paired.
-		InstalledAtlas installAtlasArtwork(std::string const& setName,
-			AtlasResource const& set, AtlasAuthoredFormat format);
-
 		// Installs one object-shaped atlas - the Objects slot, or the Agent or
 		// Furniture slot, which share the object-shaped tileset type but not
 		// the object geometry - into the tileset `install` writes.
@@ -484,19 +340,6 @@ namespace pf::render
 		// instead of throwing through the UI.
 		void installAll(ViewportAtlasSlots& slots, bool objectsAreMandatory);
 
-		// Drops the cached atlas-set registry so the next install through
-		// this installer reads the file again (#1093).
-		//
-		// The read counts are kept. They record what this installer has read
-		// from disk, and a reload that re-parses the registry has to show up
-		// in them - a count that went back to zero with the cache would hide
-		// the one thing the reload is claiming.
-		void forgetRegistry() { mRegistry.reset(); }
-
-		// Everything this installer has read from disk. The seam #1035's
-		// checks are asserted through.
-		AtlasInstallReads const& reads() const { return mReads; }
-
 	private:
 		// The sector-shaped half of the install, shared by the two ways a
 		// Sector sheet goes into the registry (#1091, ADR 0026, retyped onto
@@ -526,11 +369,6 @@ namespace pf::render
 		// paired.
 		ObjectTileset buildObjectTileset(std::string const& slotName,
 			AtlasResource const& tileset);
-
-		// The registry, parsed on first use and shared by every install this
-		// installer makes.
-		std::shared_ptr<AtlasSetRegistry const> mRegistry;
-		AtlasInstallReads mReads;
 	};
 
 	// What one pass over the installed Sector sheets came back with (#1093).
@@ -585,10 +423,6 @@ namespace pf::render
 	// with its `ImageSet` and before it, because the `Image` is the
 	// resource that holds the decoded file; refreshing only the set would
 	// re-read the definitions and leave the pixels exactly as they were.
-	//
-	// The atlas-set registry is re-parsed before the first sheet is
-	// re-installed, so a registry edited outside the application since the
-	// installer last read it is what the next frame installs from.
 	//
 	// The drawn sheet keeps the drawn role. The sheet the registry was
 	// drawing goes back in through the install that draws and every other

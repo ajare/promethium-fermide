@@ -292,9 +292,7 @@ set(names
     atlasInstall/theFourSlotsInstallThroughTheRenderStacksPass
     atlasInstall/aMissingAtlasLeavesItsSlotEmptyAndReported
     atlasInstall/aBadObjectsAtlasRefusesAMandatoryInstall
-    atlasInstall/theParsedRegistryAnswersAndRefuses
-    atlasInstall/theFourSlotInstallReadsNoRegistryAndNoAuthoredTileset
-    atlasInstall/aSingleSlotInstallReadsNoAuthoredTileset
+    atlasInstall/theInstallReadsNoFiles
     atlasInstall/everyShippedAgentPoseTileResolvesInTheInstalledAgentAtlas
     atlasInstall/everyShippedFurnitureTileResolvesInTheInstalledFurnitureAtlas
     atlasInstall/installedSectorSheetsAreKeyedByAtlasName
@@ -306,7 +304,7 @@ set(names
     atlasInstall/everySectorTriangleInAMultiLayerFrameNamesTheDrawnSheet
     atlasInstall/theSectorSlotTakesItsSheetFromItsTilesetsDependency
     artworkReload/aChangedSecondSheetIsPickedUp
-    artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry
+    artworkReload/theAuthoredTilesetIsReread
     artworkReload/oneReloadPicksUpAnEditedPngAndAnEditedTileset
     artworkReload/theDrawnSheetIsStillTheDrawnSheetAfterAReload
     artworkReload/aRefusedRepairingLeavesTheSheetExactlyAsItWas

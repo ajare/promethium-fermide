@@ -495,9 +495,9 @@ python3 scripts/generate_sector_atlas_new.py --write   # regenerate
 python3 scripts/generate_sector_atlas_new.py --check   # verify, as CI does
 ```
 
-The render smoke module checks the committed manifest, the paired `Image` and the
-atlas-set registry entry against the tileset on every run, so a drift fails the
-build rather than showing up as artwork in the wrong place.
+The render smoke module checks the committed manifest and the paired `Image`
+against the tileset on every run, so a drift fails the build rather than showing
+up as artwork in the wrong place.
 
 ## The palette's variant sub-strip
 

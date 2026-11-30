@@ -182,10 +182,9 @@ std::string selectWorldFurnitureImageSet(std::string const& name);
 // without it `parseData` never runs again and the texture is rebuilt from
 // the pixels decoded at startup. With it, the PNG is read afresh. Each
 // sheet's authored tileset is read again and re-paired with the pixel
-// regions the `ImageSet` declares, and the atlas-set registry is re-parsed
-// as well, rather than served from the cache the stack has been installing
-// from, so a definition edited outside the editor since it started is what
-// the next frame draws. The sheet that was being drawn keeps being drawn:
+// regions the `ImageSet` declares, so a definition edited outside the
+// editor since the stack started is what the next frame draws. The sheet
+// that was being drawn keeps being drawn:
 // a reload changes what every sheet is made of, not which sheet is on
 // screen.
 //

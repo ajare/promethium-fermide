@@ -38,8 +38,10 @@ hand-maintained. `scripts/generate_object_atlas_new.py` and
 from the tileset's authored grid, and the render smoke checks re-derive those
 regions from the same tileset and fail on any drift, so the manifest cannot claim a
 region the authored sheet does not have. Which tileset an atlas is asked about is
-itself authored in `resources/atlas-sets.yaml`, and the install refuses a tileset
-whose format does not match the slot it is filling. A tile's look is its artwork:
+declared by the manifest itself: the tileset resource names the sheet its tiles
+are cut from as its own `ImageSet` dependency, and the install refuses a tileset
+whose type does not match the slot it is filling (#1133, #1134, #1140). A
+tile's look is its artwork:
 the renderer multiplies no colour into a tile on the way to the screen, so there
 is no tintability to author, infer or resource-classify at all.
 
@@ -65,10 +67,10 @@ a manifest `ImageSet` block is emitted from that atlas's authored tileset, so
 adding a tile means editing one file and regenerating rather than keeping two
 descriptions in step by hand. The cost is that the generated block is
 machine-owned - a hand edit there is a drift failure rather than a reviewable
-change - and that the tileset, its entry in `resources/atlas-sets.yaml` and
-the generated block have to be regenerated together. The pairing is enforced
-where it is felt: the install refuses a tile the `ImageSet` declares that the
+change - and that the tileset and the generated block have to be regenerated
+together. The pairing is enforced where it is felt: the install refuses a tile
+the `ImageSet` declares that the
 tileset never authored, a region escaping the image, and a tileset whose
-authored format does not match the atlas slot it was named for.
+authored type does not match the atlas slot it was named for.
 
 Registry resources own the loaded registry instances used to resolve a World resource. In accordance with ADR 0008, an unavailable or refused Agent behaviour registry remains recoverable World dependency state rather than malformed World data; tag-registry incompatibility remains a World-load failure. Lua remains sandboxed and registry-local as specified by ADR 0008—the resource layer adds managed script assets and lifecycle without changing script capabilities or execution semantics.

@@ -566,8 +566,8 @@ than a fixture made to conform - which is the whole point, since a synthetic
 catalogue cannot see that the real one names something else:
 
 - `everyShippedFurnitureCatalogueResolvesInEveryNewFurnitureAtlas` pairs every
-  tile of every shipped catalogue with the Furniture atlas the atlas-set
-  registry names, and a disagreement names the catalogue, the piece and the tile.
+  tile of every shipped catalogue with the Furniture atlas the manifest pairs
+  with its tileset, and a disagreement names the catalogue, the piece and the tile.
 - `noShippedFurnitureRendersMagentaUnderTheNewDefaultAtlas` renders each shipped
   piece on its own under `FurnitureAtlas` and requires its artwork, then pulls
   the atlas out from under the same piece to prove the magenta detector is not
@@ -630,7 +630,7 @@ The shipped Android type now names `android-standing`, and the pairing is assert
 rather than hoped for:
 
 - every shipped Agent type's declared Pose tiles resolve in the Agent atlas the
-  atlas-set registry names, and a failure names the type and the tile;
+  manifest pairs with its tileset, and a failure names the type and the tile;
 - every appearance row the sheet authors is named by at least one shipped Agent
   type, or is listed under `reserved_appearances` in the tileset with the reason it
   is held back. The generic `agent` row is reserved on that basis - it is the
@@ -654,22 +654,29 @@ and every viewport atlas installs through it:
   taken from.
 - **Render semantics come from the authored tileset** the atlas is asked about.
 
-Which tileset that is is stated in `resources/atlas-sets.yaml`, the authored
-atlas-set registry: one entry per atlas, giving the tileset file and the
-authored `kind` of that tileset (`sector` or `object`), resolved against the
-registry. The install checks the declared kind against the slot it is filling,
-so a mismatch is reported rather than silently loading the wrong shape.
+Which tileset that is is stated by the manifest itself. A tileset resource names
+two dependencies: `Content`, the `TextFile` the tileset is written in, and
+`ImageSet`, the sheet its tiles are cut from. The tileset's declared resource
+type - `SectorTileset` or `ObjectTileset` - is checked against the slot the
+install is filling, so a mismatch is reported rather than silently loading the
+wrong shape.
 
-The registry is a separate file because the manifest cannot carry the binding -
-the vendored Willpower `ImageSet` schema fixes the Options an `ImageSet` is
-allowed to carry (`filtering`, `uv-style`, `colour-space`, `wrapping`,
-`mipmaps`), and extending the vendored SDK was rejected as a much wider blast
-radius than the atlas work. The registry adds the binding without touching the
-resource layer: the tileset stays the single authority for what a tile means,
-and the registry only says which tileset is asked about for which atlas. The
-render smoke module checks that every `ImageSet` in the manifest is covered by
-the registry, that every named tileset loads, and that it defines every tile
-the atlas declares, so the mapping cannot rot quietly.
+The pairing lives in the manifest because the manifest is what the application
+resolves at start-up. A second statement of the same fact somewhere else is one
+that can drift, and the side table that used to carry it was exactly that: no
+code owned it, nothing validated it, and it had to be kept in step with the
+manifest by hand. It is gone (#1140), and the resource graph is the only
+statement left. The render smoke module checks that every `ImageSet` in the
+manifest is paired with a tileset resource, that every named tileset loads, and
+that it defines every tile the atlas declares, so the mapping cannot rot
+quietly.
+
+The install reads no files. The authored semantics arrive already parsed into
+the tileset resource the slot names, and the pixels arrive already decoded
+behind that resource's `ImageSet` dependency, so every install pairs two things
+already in hand - which is what lets `atlasInstall/theInstallReadsNoFiles`
+delete the staged bundle out from under a loaded set of resources, re-run the
+install, and require the same artwork back (#1140).
 
 A tile the `ImageSet` declares that the tileset never authored is refused, as is a
 pixel region escaping the atlas image. Nothing in the install derives a drawn

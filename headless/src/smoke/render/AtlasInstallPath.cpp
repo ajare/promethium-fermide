@@ -4,8 +4,8 @@
 // atlas selection runs (#1035) - against the manifest the application
 // actually ships.
 //
-// Which slot an atlas goes into is no longer something this file decides from
-// a registry: the pairing the manifest declares says it, by naming a
+// Which slot an atlas goes into is not something this file decides: the
+// pairing the manifest declares says it, by naming a
 // `SectorTileset` or an `ObjectTileset` resource for the sheet, and that
 // resource's `Content` `TextFile` says which authored file carries the
 // render semantics (#1139).
@@ -225,8 +225,8 @@ namespace
 		return entries;
 	}
 
-	// The atlas-to-tileset pairing, read out of the shipped manifest rather
-	// than out of a second registry beside it (#1139). The walk is the one
+	// The atlas-to-tileset pairing, read out of the shipped manifest, which
+	// is the only statement of it (#1139, #1140). The walk is the one
 	// the resource manager itself resolves: the sheet to the `SectorTileset`
 	// or `ObjectTileset` resource paired to it, to that resource's
 	// `Content` `TextFile`, to that record's `location`. The resource type
@@ -447,10 +447,10 @@ namespace
 
 	// A throwaway resource directory built out of the shipped manifest.
 	//
-	// The install path reads three things and nothing else: the `ImageSet`'s
-	// pixel regions, the atlas-set registry beside the manifest, and the
-	// authored tileset that registry names for the atlas. Every one of those
-	// is staged here as a byte-for-byte copy of the shipped file, and the
+	// The install path pairs two things and reads nothing: the `ImageSet`'s
+	// pixel regions and the authored tileset already parsed into the tileset
+	// resource the slot names. Every file behind both is staged here as a
+	// byte-for-byte copy of the shipped file, and the
 	// staged `Resources.yaml` is the shipped manifest's own `Image` and
 	// `ImageSet` records cloned out of it rather than rewritten by hand.
 	//
@@ -722,16 +722,6 @@ namespace
 		mutable std::unique_ptr<ResourceManagerOver> mResources;
 	};
 
-	// How many times one atlas's authored tileset was read off disk. A
-	// missing entry reads as zero rather than throwing, so a count that went
-	// missing fails an assertion with a message instead of ending the check.
-	std::size_t tilesetLoadsFor(pf::render::AtlasInstallReads const& reads,
-		std::string const& atlas)
-	{
-		auto const entry = reads.tilesetLoadsByAtlas.find(atlas);
-		return entry == reads.tilesetLoadsByAtlas.end() ? 0 : entry->second;
-	}
-
 	std::string regionsText(SectorTileRegion const& region)
 	{
 		return std::to_string(region.x) + "," + std::to_string(region.y) + " "
@@ -776,11 +766,10 @@ namespace
 	// selects: `installSectorSlot` for a `SectorTileset`, `installObjectSlot`
 	// for an `ObjectTileset`. This is the seam the application runs at
 	// start-up and on every atlas selection, so every assertion made against
-	// the result is made against the install the game performs. The legacy
-	// `installAtlasArtwork()` entry point, which took the sheet plus a format
-	// enum chosen from the atlas-set registry, is not what these checks drive
-	// any more: the pairing now decides both the slot and the authored file,
-	// and it comes from the manifest (#1139).
+	// the result is made against the install the game performs. The pairing
+	// decides both the slot and the authored file, and it comes from the
+	// manifest (#1139); there is no side table beside the manifest for a
+	// check to consult instead, and none for the install to read (#1140).
 	SlotInstallResult installThroughSlot(
 		StagedAtlasDirectory const& staged,
 		pf::render::AtlasInstaller& installer,
@@ -848,7 +837,8 @@ namespace
 			+ ", and every atlas outside this set installs untested. The bundle "
 			"ships the four viewport atlases and the three themed sheets.");
 		// AC: every registered atlas is paired with a tileset resource by the
-		// shipped manifest itself - not by a registry file beside it.
+		// shipped manifest itself, which is the only place that pairing is
+		// written down.
 		for (auto const& name : atlases)
 			require(pairings.count(name), "The shipped manifest registers the "
 				+ name + " `ImageSet` but pairs no `SectorTileset` or "
@@ -1420,269 +1410,247 @@ namespace
 			"stopping the draw");
 	}
 
-	// Runs one registry lookup and returns the thrown refusal's text, or an
-	// empty string when the entry resolved.
-	std::string registryRefusal(pf::render::AtlasSetRegistry const& registry,
-		std::string const& atlas)
+	// ------------------------------------------------------------------
+	// One snapshot of everything the four viewport slots hold, as lines.
+	//
+	// The four installed tilesets are process globals with per-tile read
+	// surfaces and no accessor that hands the whole set back, so the
+	// snapshot is taken through the same surfaces the renderer draws with:
+	// `objectTileArtwork` for the Objects slot, the sprite-size lookups for
+	// the Agent and Furniture slots, and the drawn Sector sheet's own maps.
+	// Two snapshots that agree line for line had the same artwork installed;
+	// two that differ had different artwork, and the first line that differs
+	// says where.
+	// ------------------------------------------------------------------
+	std::vector<std::string> captureInstalledQuadruple(
+		std::map<std::string, ManifestEntry> const& entries)
 	{
-		try { registry.require(atlas); return {}; }
-		catch (std::exception const& error) { return error.what(); }
+		std::vector<std::string> lines;
+		auto const writeArtwork = [&lines](std::string const& key,
+			TileArtwork const& artwork)
+		{
+			lines.push_back(key + " " + regionsText(artwork.region)
+				+ " offset " + std::to_string(artwork.offset.x) + ","
+				+ std::to_string(artwork.offset.y) + " drawn "
+				+ std::to_string(artwork.drawnSize.x) + ","
+				+ std::to_string(artwork.drawnSize.y));
+		};
+		for (auto const& entry : entries.at("ObjectAtlas").regions)
+		{
+			auto const artwork = objectTileArtwork(entry.first);
+			if (artwork) writeArtwork("objects/" + entry.first, *artwork);
+			else lines.push_back("objects/" + entry.first + " <absent>");
+		}
+		for (auto const& entry : entries.at("AgentAtlas").regions)
+		{
+			auto const size = agentSpriteSize(entry.first.c_str());
+			lines.push_back("agent/" + entry.first + " " + (size
+				? std::to_string(int(size->x)) + "x"
+					+ std::to_string(int(size->y))
+				: std::string{ "<absent>" }));
+		}
+		for (auto const& entry : entries.at("FurnitureAtlas").regions)
+		{
+			auto const size = furnitureSpriteSize(entry.first.c_str());
+			lines.push_back("furniture/" + entry.first + " " + (size
+				? std::to_string(int(size->x)) + "x"
+					+ std::to_string(int(size->y))
+				: std::string{ "<absent>" }));
+		}
+		auto const* sheet = drawingSectorSheet();
+		if (sheet == nullptr)
+		{
+			lines.push_back("sector <absent>");
+			return lines;
+		}
+		lines.push_back("sector size " + std::to_string(sheet->tileset.width)
+			+ "x" + std::to_string(sheet->tileset.height));
+		for (auto const& [name, region] : sheet->tileset.surfaces)
+			lines.push_back("sector/surface/" + name + " " + regionsText(region));
+		for (auto const& [name, region] : sheet->tileset.boundaries)
+			lines.push_back("sector/boundary/" + name + " " + regionsText(region));
+		for (auto const& [name, region] : sheet->tileset.overlays)
+			lines.push_back("sector/overlay/" + name + " " + regionsText(region));
+		for (auto const& [name, count] : sheet->tileset.variantCounts)
+			lines.push_back("sector/variants/" + name + " " + std::to_string(count));
+		for (auto const& [name, artwork] : sheet->tileset.tiles)
+			writeArtwork("sector/tile/" + name, artwork);
+		return lines;
 	}
 
-	// ------------------------------------------------------------------
-	// AC (#1035): the parsed registry answers what the install asks of it,
-	// and still refuses what names nothing. The install reads the registry
-	// through this type now, so the refusals the per-atlas read used to
-	// raise have to survive the move rather than quietly become something
-	// else - or nothing.
-	// ------------------------------------------------------------------
-	void theParsedRegistryAnswersAndRefuses(smoke::Context const& context)
+	// The first snapshot line that reports a hole, for the message that has
+	// to say which tile was missing rather than that one was.
+	std::string firstAbsentLine(std::vector<std::string> const& lines)
 	{
-		auto const directory = context.temporaryRoot() / "registry-parse";
-		std::filesystem::create_directories(directory);
-		auto const path = directory / "atlas-sets.yaml";
-		{
-			std::ofstream out(path);
-			require(bool(out), "Could not write the staged registry into "
-				+ directory.string());
-			out << "version: 1\n"
-				<< "sets:\n"
-				<< "  GoodSectorAtlas:\n"
-				<< "    kind: sector\n"
-				<< "    tileset: textures/sectors-new.tileset.yaml\n"
-				<< "  GoodObjectAtlas:\n"
-				<< "    kind: object\n"
-				<< "    tileset: textures/objects-new.tileset.yaml\n"
-				<< "  NoTilesetAtlas:\n"
-				<< "    kind: object\n"
-				<< "    tileset: \"\"\n"
-				<< "  NoKindAtlas:\n"
-				<< "    tileset: textures/objects-new.tileset.yaml\n"
-				<< "  BogusKindAtlas:\n"
-				<< "    kind: mosaic\n"
-				<< "    tileset: textures/objects-new.tileset.yaml\n"
-				<< "  NotAMapAtlas: 7\n";
-		}
-		auto const registry = pf::render::AtlasSetRegistry::load(path);
-		require(registry.path() == path, "The parsed registry does not name the "
-			"file it came from, so its refusals would name somewhere else: "
-			+ registry.path().string());
-		// Five entries are entries. The one that is not a map names nothing,
-		// and throwing over it would take every slot down with it.
-		require(registry.size() == 5, "The staged registry parsed "
-			+ std::to_string(registry.size()) + " entries; five are maps, and the "
-			"scalar one is not an entry at all");
-
-		auto const sector = registry.require("GoodSectorAtlas");
-		require(sector.format == pf::render::AtlasAuthoredFormat::SectorTiles,
-			"A `kind: sector` entry did not resolve to the sector authored format");
-		require(sector.path == directory / "textures/sectors-new.tileset.yaml",
-			"The tileset path is not resolved against the registry's own directory: "
-			+ sector.path.string());
-		require(registry.require("GoodObjectAtlas").format
-			== pf::render::AtlasAuthoredFormat::ObjectTiles,
-			"A `kind: object` entry did not resolve to the object authored format");
-		require(registry.find("NotAMapAtlas") == nullptr, "An entry that is not a "
-			"map was parsed as one, so the install would read a scalar as a tileset");
-		require(registry.find("NobodyNamedThis") == nullptr, "An atlas the registry "
-			"never mentions resolved to something");
-
-		// Every refusal names the atlas, the reason and the file, which is
-		// what made the per-atlas read actionable and what the install's
-		// diagnostics are built out of.
-		auto const noTileset = registryRefusal(registry, "NoTilesetAtlas");
-		require(noTileset.find("NoTilesetAtlas") != std::string::npos
-			&& noTileset.find("its tileset is empty") != std::string::npos
-			&& noTileset.find(path.string()) != std::string::npos,
-			"An entry with no tileset refused as: '" + noTileset + "'");
-		require(registryRefusal(registry, "NoKindAtlas").find("its kind '' is "
-			"neither 'sector' nor 'object'") != std::string::npos,
-			"An entry with no kind refused as: '" + registryRefusal(registry,
-				"NoKindAtlas") + "'");
-		require(registryRefusal(registry, "BogusKindAtlas").find("'mosaic' is "
-			"neither 'sector' nor 'object'") != std::string::npos,
-			"An entry with an unknown kind refused as: '" + registryRefusal(registry,
-				"BogusKindAtlas") + "'");
-		require(registryRefusal(registry, "NotAMapAtlas").find("no map entry "
-			"names it") != std::string::npos, "An atlas with no map entry refused "
-			"as: '" + registryRefusal(registry, "NotAMapAtlas") + "'");
-
-		// A registry that cannot be read, and one that can be read but says
-		// nothing, are different refusals and both are said out loud.
-		std::string unreadable;
-		try { pf::render::AtlasSetRegistry::load(directory / "no-such-file.yaml"); }
-		catch (std::exception const& error) { unreadable = error.what(); }
-		require(unreadable.find("Could not read the authored atlas-set registry")
-			!= std::string::npos, "A missing registry file refused as: '"
-			+ unreadable + "'");
-		auto const empty = directory / "not-a-registry.yaml";
-		{
-			std::ofstream out(empty);
-			out << "version: 1\n";
-		}
-		std::string noSets;
-		try { pf::render::AtlasSetRegistry::load(empty); }
-		catch (std::exception const& error) { noSets = error.what(); }
-		require(noSets.find("has no `sets` map") != std::string::npos,
-			"A registry with no `sets` map refused as: '" + noSets + "'");
+		for (auto const& line : lines)
+			if (line.find("<absent>") != std::string::npos) return line;
+		return {};
 	}
 
+	// Defined further down with the other source-reading helpers (#1137).
+	std::string functionBody(std::string const& source,
+		std::string const& signature);
+
 	// ------------------------------------------------------------------
-	// AC (#1035, #1133, #1134): the four-slot install reads no registry
-	// and no authored tileset file.
+	// AC (#1140): the install performs no file reads.
 	//
-	// The registry is one small file that says which authored tileset each
-	// atlas is installed from, and every atlas install used to ask it that
-	// question. Reading it off disk per atlas made one artwork switch cost
-	// eight YAML reads, four of them the same registry file over and over,
-	// and the tileset behind each answer was read again on top of that.
+	// Three checks used to count the install's reads - side-table parses and
+	// authored tileset loads - and a count only ever says as much as the
+	// things it counts. #1140 deletes the atlas pairing table and the read
+	// counters with it, and what is left to pin is the claim those counters
+	// were circling: the install opens no file at all. That is a stronger
+	// thing to say, and it is said here twice over, because each half on its
+	// own leaves a gap the other one closes.
 	//
-	// Since #1133 and #1134 the manifest says which tileset each slot uses
-	// and the tileset says which sheet it is cut from, and the resource
-	// manager has parsed both of those before the install runs. The
-	// question the registry answered is not asked any more, so the answer
-	// here is zero - not one parse cached across four lookups, but no
-	// lookup at all. That is a stronger claim than the one this check made
-	// when it was written, and it is the claim the ticket asks for.
+	// The outside half is a deletion. Every resource the four slots need is
+	// loaded while the staged bundle is still on disk - the `Image` decoded
+	// into pixels, the tileset's `Content` `TextFile` read into its parsed
+	// tileset, both held in memory by the resource manager. Then the staged
+	// directory is removed from underneath those loaded resources and the
+	// whole install runs again: the four-slot pass, then one selection into
+	// each of the two slot shapes. If any of those installs opened a file it
+	// would now be opening a file that is not there, and it would throw or
+	// refuse. It does neither, and what it puts up is what the first pass put
+	// up. An install that reads nothing cannot tell a bundle present from a
+	// bundle gone, and that is exactly the property worth having.
 	//
-	// The counts come off the installer's own seam, so what is asserted is
-	// what the install did rather than how this file reads.
+	// The inside half reads the install's own source. The deletion half
+	// proves the paths it walked; it says nothing about a path it did not
+	// walk, and a `LoadFile()` sitting unreachable in some corner of the
+	// install would stay invisible to every runtime assertion ever written.
+	// So each install entry point is read for the tokens that open a file -
+	// the YAML loader, the stream types, the C open call - and none of them
+	// may appear. Together the two halves say what neither says alone:
+	// nothing in the install opens a file, and there was nothing there for it
+	// to open anyway.
 	// ------------------------------------------------------------------
-	void theFourSlotInstallReadsNoRegistryAndNoAuthoredTileset(
-		smoke::Context const& context)
+	void theInstallReadsNoFiles(smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
-		StagedAtlasDirectory staged{ context, "registry-reads", kViewportAtlases };
+		// The four viewport sheets, plus the two themed sheets the selections
+		// below switch to. They are different files, so a read of a sheet that
+		// was not selected cannot hide behind a read of one that was.
+		StagedAtlasDirectory staged{ context, "no-file-reads",
+			{ "SectorAtlas", "ObjectAtlas", "AgentAtlas", "FurnitureAtlas",
+				"StationAtlas", "StationFurnitureAtlas" } };
+		auto const entries = manifestEntries(YAML::LoadFile(
+			context.fixture("resources/Resources.yaml").string()));
+
+		// The two themed tilesets are grabbed before the deletion. A selection
+		// in the running game hands the installer resources the manager has
+		// already created and loaded, and that is the shape kept here: holding
+		// the pointers is what lets the same selection be made after the
+		// bundle is gone without asking the manager to read anything again.
+		auto const stationFurniture = staged.loadObject("StationFurnitureAtlas");
+		auto const stationSector = staged.loadSector("StationAtlas");
+
 		auto slots = loadViewportAtlasQuadruple(staged);
 		pf::render::AtlasInstaller installer;
 		installer.installAll(slots, /*objectsAreMandatory=*/ true);
 		require(slots.sectorDiagnostic.empty() && slots.objectDiagnostic.empty()
 			&& slots.agentDiagnostic.empty() && slots.furnitureDiagnostic.empty(),
-			"The four-slot install refused a shipped atlas: "
+			"The starting four-slot install refused a shipped atlas: "
 			+ slots.sectorDiagnostic + " / " + slots.objectDiagnostic + " / "
 			+ slots.agentDiagnostic + " / " + slots.furnitureDiagnostic);
 
-		auto const reads = installer.reads();
-		require(reads.registryParses == 0, "Installing the four viewport "
-			"atlases parsed atlas-sets.yaml " + std::to_string(reads.registryParses)
-			+ " time(s). No slot asks that file which tileset it uses any more: "
-			"the manifest names the tileset for the slot and the tileset names "
-			"its sheet, and the install is handed both (#1134).");
-		require(reads.tilesetLoads == 0, "The four-slot install read "
-			+ std::to_string(reads.tilesetLoads) + " authored tilesets off disk; "
-			"every slot takes its authored semantics from the tileset resource it "
-			"was handed, which was parsed once when that resource was created "
-			"(#1133, #1134)");
-		for (auto const& name : kViewportAtlases)
-			require(tilesetLoadsFor(reads, name) == 0, name + "'s authored "
-				"tileset was read " + std::to_string(tilesetLoadsFor(reads, name))
-				+ " time(s) by one four-slot install, expected 0");
+		// What the first pass put up, read back before anything is deleted so
+		// the passes after it have something exact to be compared against.
+		auto const baseline = captureInstalledQuadruple(entries);
+		require(firstAbsentLine(baseline).empty(), "The starting install left a "
+			"hole in the quadruple, so the comparison after the deletion would "
+			"be comparing a hole with a hole: " + firstAbsentLine(baseline));
 
-		// A second pass over the same stack - what re-selecting every slot
-		// amounts to - reads nothing either. There is nothing cached because
-		// there was nothing to cache: the second pass asks the same questions
-		// of the same resources it already had in hand.
-		installer.installAll(slots, /*objectsAreMandatory=*/ true);
-		require(installer.reads().registryParses == 0, "A second install pass "
-			"over the same installer took the parse count to "
-			+ std::to_string(installer.reads().registryParses)
-			+ "; a pass that read none the first time has no reason to open the "
-			"registry the second time (#1134).");
-		require(installer.reads().tilesetLoads == 0,
-			"Two four-slot passes read " + std::to_string(installer.reads().tilesetLoads)
-			+ " authored tilesets between them; neither pass has anything to read, "
-			"so a nonzero total means a slot went back to disk for its semantics "
-			"instead of taking them from its resource (#1134)");
-	}
-
-	// ------------------------------------------------------------------
-	// AC (#1035, #1133, #1134): selecting one atlas installs one slot, and
-	// that install goes to no file at all.
-	//
-	// This is the shape every `selectWorld*ImageSet` drives: the new atlas
-	// loaded over the slot, then that slot installed. The stack itself needs
-	// a live GL context, so what is driven here is the install half - the
-	// half that touched disk - which is the half this check is about.
-	//
-	// What it proves now is that the half that used to touch disk does not.
-	// The selection used to re-parse the registry and re-read the selected
-	// atlas's authored tileset; the unchanged slots kept what they had. With
-	// the slot holding its tileset resource, a selection is a pairing of two
-	// things already loaded, and the read counters stay where they started.
-	// ------------------------------------------------------------------
-	void aSingleSlotInstallReadsNoAuthoredTileset(smoke::Context const& context)
-	{
-		ClearInstalledTilesets guard;
-		// The four viewport sheets the stack starts on, plus the two themed
-		// sheets the selections below switch to. They are different files, so
-		// a re-read of a sheet that was not selected cannot hide behind a
-		// re-read of the one that was.
-		StagedAtlasDirectory staged{ context, "selection-reads",
-			{ "SectorAtlas", "ObjectAtlas", "AgentAtlas", "FurnitureAtlas",
-				"StationAtlas", "StationFurnitureAtlas" } };
-		auto slots = loadViewportAtlasQuadruple(staged);
-		pf::render::AtlasInstaller installer;
-		installer.installAll(slots, /*objectsAreMandatory=*/ true);
-		auto const baseline = installer.reads();
-		require(baseline.registryParses == 0 && baseline.tilesetLoads == 0,
-			"The starting four-slot pass read "
-			+ std::to_string(baseline.registryParses) + " registry file(s) and "
-			+ std::to_string(baseline.tilesetLoads) + " tileset(s); the selection "
-			"counts below are differences against that, so it has to be the "
-			"four-slot pass first, and that pass reads nothing (#1134)");
-
-		// The Agent slot. It is object-shaped and carries no Objects contract
-		// of its own, so the themed Furniture sheet is a legal thing to point
-		// it at, and it is a different authored file from the one it replaces.
+		// One selection into each of the two slot shapes, made while the
+		// bundle is still there.
 		std::string agentDiagnostic;
 		installer.installObjectSlot(staged.slotName("StationFurnitureAtlas"),
-			staged.loadObject("StationFurnitureAtlas"), setAgentTileset,
-			agentDiagnostic, /*mandatory=*/ false,
-			/*enforceObjectContract=*/ false);
+			stationFurniture, setAgentTileset, agentDiagnostic,
+			/*mandatory=*/ false, /*enforceObjectContract=*/ false);
 		require(agentDiagnostic.empty(), "Switching the Agent slot to the themed "
 			"StationFurnitureAtlas was refused: " + agentDiagnostic);
-		auto const afterAgent = installer.reads();
-		require(afterAgent.registryParses == baseline.registryParses,
-			"Selecting one atlas went back to atlas-sets.yaml: "
-			+ std::to_string(baseline.registryParses) + " parse(s) before the "
-			"selection, " + std::to_string(afterAgent.registryParses)
-			+ " after (#1134).");
-		require(afterAgent.tilesetLoads == baseline.tilesetLoads,
-			"Selecting the Agent slot read "
-			+ std::to_string(afterAgent.tilesetLoads - baseline.tilesetLoads)
-			+ " authored tilesets off disk; the selection takes its semantics "
-			"from the tileset resource it was handed, so it reads none (#1134)");
-		for (auto const* name : { "SectorAtlas", "ObjectAtlas", "AgentAtlas",
-			"FurnitureAtlas", "StationAtlas", "StationFurnitureAtlas" })
-			require(tilesetLoadsFor(afterAgent, name) == 0, std::string{ name }
-				+ "'s authored tileset was read "
-				+ std::to_string(tilesetLoadsFor(afterAgent, name))
-				+ " time(s) by a selection that changed the Agent slot; no slot "
-				"reads an authored file through the install any more (#1134)");
-		require(agentSpriteSize("chair").has_value(), "The Agent slot holds no "
-			"artwork after a selection the install accepted, so the selection "
-			"reported without installing");
-
-		// The Sector selection, which is the other-shaped slot.
 		std::string sectorDiagnostic;
 		installer.installSectorSlot(staged.slotName("StationAtlas"),
-			staged.loadSector("StationAtlas"), sectorDiagnostic);
+			stationSector, sectorDiagnostic);
 		require(sectorDiagnostic.empty(), "Switching the Sector slot to the "
 			"themed StationAtlas was refused: " + sectorDiagnostic);
-		auto const afterSector = installer.reads();
-		require(afterSector.registryParses == 0, "Two selections later the "
-			"registry has been parsed " + std::to_string(afterSector.registryParses)
-			+ " time(s); neither the four-slot pass nor either selection asks "
-			"that file a question (#1134).");
-		require(afterSector.tilesetLoads == 0,
-			"Two single-slot selections read "
-			+ std::to_string(afterSector.tilesetLoads)
-			+ " tilesets beyond the starting pass; both selections take their "
-			"authored semantics from the loaded tileset resource rather than "
-			"from a file, so the total stays at zero (#1133, #1134)");
-		require(hasSectorTileSurface(drawingSectorSheet(), "corridor"), "The Sector slot does not "
-			"resolve the themed sheet's `corridor` surface after being switched "
-			"to it, so the selection reported without installing");
+		auto const selected = captureInstalledQuadruple(entries);
+		require(selected != baseline, "The two selections left the installed "
+			"quadruple exactly as it was, so the comparison after the deletion "
+			"would be proving that nothing changed when nothing had changed");
+
+		// The bundle goes away. The resources stay loaded - that is the whole
+		// point. The install is handed what the manager already read, and has
+		// no reason left to go back to disk for anything.
+		std::error_code ec;
+		auto const removed = std::filesystem::remove_all(staged.directory(), ec);
+		require(!ec, "Could not delete the staged bundle at "
+			+ staged.directory().string() + ": " + ec.message());
+		require(removed > 0, "Deleting the staged bundle at "
+			+ staged.directory().string() + " removed nothing, so there was no "
+			"bundle to delete and the install below had files to read");
+		require(!std::filesystem::exists(staged.directory()), "The staged bundle "
+			"is still on disk after the delete, so the install below still had "
+			"files to read and this check proved nothing");
+
+		// The four-slot pass again, over a bundle that no longer exists.
+		installer.installAll(slots, /*objectsAreMandatory=*/ true);
+		require(slots.sectorDiagnostic.empty() && slots.objectDiagnostic.empty()
+			&& slots.agentDiagnostic.empty() && slots.furnitureDiagnostic.empty(),
+			"Re-running the four-slot install with the staged bundle deleted "
+			"refused: " + slots.sectorDiagnostic + " / " + slots.objectDiagnostic
+			+ " / " + slots.agentDiagnostic + " / " + slots.furnitureDiagnostic
+			+ ". An install that reads no file could not have told the bundle "
+			"was gone.");
+		require(captureInstalledQuadruple(entries) == baseline,
+			"The four-slot install over a deleted bundle put up different "
+			"artwork than the same install over the bundle that was still there, "
+			"so it went and read something the second time instead of pairing "
+			"what it was handed.");
+
+		// And both selections again, same shape, same result.
+		installer.installObjectSlot(staged.slotName("StationFurnitureAtlas"),
+			stationFurniture, setAgentTileset, agentDiagnostic,
+			/*mandatory=*/ false, /*enforceObjectContract=*/ false);
+		require(agentDiagnostic.empty(), "Re-selecting the Agent slot with the "
+			"bundle deleted was refused: " + agentDiagnostic);
+		installer.installSectorSlot(staged.slotName("StationAtlas"),
+			stationSector, sectorDiagnostic);
+		require(sectorDiagnostic.empty(), "Re-selecting the Sector slot with the "
+			"bundle deleted was refused: " + sectorDiagnostic);
+		require(captureInstalledQuadruple(entries) == selected,
+			"Re-running both selections over a deleted bundle changed the "
+			"installed artwork, so a selection reads from disk rather than from "
+			"the resources it was handed.");
+
+		// The inside half: the install's own source, read for the tokens that
+		// open a file. The deletion half proved the paths this check walked;
+		// this proves there is no other path that opens something.
+		std::ifstream input(context.fixture("pf-render/src/AtlasInstall.cpp"));
+		require(bool(input), "Could not read the install path's source");
+		auto const source = std::string { std::istreambuf_iterator<char>(input),
+			std::istreambuf_iterator<char>() };
+		require(source.find("#include <yaml-cpp/yaml.h>") == std::string::npos,
+			"pf-render/src/AtlasInstall.cpp still includes the YAML loader, so "
+			"there is a file it can open from somewhere in here (#1140).");
+		for (auto const& entry : std::vector<std::string>{
+			"void AtlasInstaller::installAll(",
+			"void AtlasInstaller::installObjectSlot(",
+			"void AtlasInstaller::installSectorSlot(",
+			"void AtlasInstaller::installSectorSheet(",
+			"void AtlasInstaller::installEmptySectorSheet(",
+			"ObjectTileset AtlasInstaller::buildObjectTileset(",
+			"SectorTileset AtlasInstaller::buildSectorTileset(" })
+		{
+			auto const body = functionBody(source, entry);
+			for (auto const* token : { "LoadFile", "ifstream", "ofstream",
+				"fstream", "fopen", "istreambuf_iterator", "YAML::" })
+				require(body.find(token) == std::string::npos, "The install entry "
+					"point `" + std::string{ entry } + ")` contains `" + token
+					+ "`, which opens a file. The install reads nothing from "
+					"disk: every authored tileset it pairs was read on the way "
+					"in, into the resource the slot names (#1140). Body: "
+					+ body);
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -2898,9 +2866,9 @@ namespace
 	//     file as it is now and not from what the first install decoded,
 	//     while the World's own sheet - untouched on disk - keeps what it
 	//     had, and the sheet on screen does not move;
-	//   - the atlas-set registry is re-parsed as part of the reload rather
-	//     than served from the cache the installer has been pairing from,
-	//     and the second sheet's authored tileset is read again with it;
+	//   - the reload re-reads every installed sheet's own dependency chain
+	//     rather than serving what the installer last paired, and the second
+	//     sheet's authored tileset is read again with it;
 	//   - a sheet whose file no longer reads is named in the diagnostic,
 	//     and the sheets walked before it and after it keep serving;
 	//   - a sheet whose authored tileset no longer pairs with its re-read
@@ -2944,7 +2912,7 @@ namespace
 
 	// AC: the Sector slot's pixels come from the tileset's own `ImageSet`
 	// dependency, and from nowhere else - not from the slot's name, and not
-	// from a registry lookup (#1133).
+	// from a lookup in any side table (#1133).
 	//
 	// The install is driven under names no atlas shares, so the only thing
 	// that could have supplied the pixels is the dependency the manifest
@@ -3110,17 +3078,16 @@ namespace
 			"what every sheet is made of, not which one is on screen");
 	}
 
-	// #1133 moved the Sector install off the atlas-set registry: the slot's
+	// #1133 moved the Sector install onto the resource graph: the slot's
 	// tileset is a resource the manifest pairs with the sheet, so the install
-	// asks the resource graph rather than the registry which authored file it
-	// draws from. This check pins both halves of that: the registry is read
-	// zero times by the install and still zero times by the reload, and the
-	// reload does re-read the authored tileset text - observed by a surface
-	// that exists only after the edit.
-	//
-	// #1140 deletes the registry and these counters outright; until it does,
-	// the zero is the fact worth keeping loud.
-	void reloadRereadsTheAuthoredTilesetAndNotTheRegistry(
+	// asks that resource which authored file it draws from rather than a side
+	// table beside the manifest. This check pins the reload half of that - the
+	// reload really does re-read the authored tileset text, observed by a
+	// surface that exists only after the edit - which is what makes the
+	// install's "I read nothing" claim honest rather than merely stale: the
+	// install reads no files itself, and the reload is the pass that puts new
+	// bytes into the resources it pairs (#1093, #1140).
+	void reloadRereadsTheAuthoredTileset(
 		smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
@@ -3128,19 +3095,6 @@ namespace
 			{ "SectorAtlas", "StationAtlas" } };
 		pf::render::AtlasInstaller installer;
 		installWorldAndAlongsideSheets(installer, staged, { "StationAtlas" });
-		auto const parsesBefore = installer.reads().registryParses;
-		require(parsesBefore == 0, "The two Sector installs parsed the atlas-set "
-			"registry " + std::to_string(parsesBefore) + " time(s); a Sector "
-			"install takes its authored tileset from the tileset resource's own "
-			"`Content` dependency and never asks the registry, so the count has "
-			"to stay at zero (#1133)");
-		auto const stationBefore = installer.reads().tilesetLoadsByAtlas.count(
-			"StationAtlas") ? installer.reads().tilesetLoadsByAtlas.at(
-				"StationAtlas") : 0;
-		require(stationBefore == 0, "The Sector installs read " + std::to_string(
-			stationBefore) + " authored tileset file(s) through the installer's "
-			"own counter; the tileset text is read by the resource manager's "
-			"loader, not by the install (#1133)");
 
 		// A surface nobody shipped, appended to the staged authored file at
 		// the path the staged tileset's `Content` resource names.
@@ -3181,12 +3135,6 @@ namespace
 		require(reload.sheets.size() == 2, "The reload walked "
 			+ std::to_string(reload.sheets.size()) + " sheet(s) out of a registry "
 			"holding 2, so it did not walk every installed sheet");
-		require(installer.reads().registryParses == parsesBefore, "The reload "
-			"went back to the atlas-set registry - " + std::to_string(
-				installer.reads().registryParses) + " parse(s) against "
-			+ std::to_string(parsesBefore) + " before it - so the Sector reload "
-			"still resolves through the registry rather than through the "
-			"tileset resource (#1133)");
 		require(stationResource->tileset().surfaceNames.count("reloadAdded") > 0,
 			"The Station tileset still parses " + std::to_string(
 				stationResource->tileset().surfaceNames.size()) + " surfaces after a "
@@ -4075,12 +4023,8 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<aMissingAtlasLeavesItsSlotEmptyAndReported> });
 	checks.push_back({ "atlasInstall/aBadObjectsAtlasRefusesAMandatoryInstall",
 		isolated<aBadObjectsAtlasRefusesAMandatoryInstall> });
-	checks.push_back({ "atlasInstall/theParsedRegistryAnswersAndRefuses",
-		isolated<theParsedRegistryAnswersAndRefuses> });
-	checks.push_back({ "atlasInstall/theFourSlotInstallReadsNoRegistryAndNoAuthoredTileset",
-		isolated<theFourSlotInstallReadsNoRegistryAndNoAuthoredTileset> });
-	checks.push_back({ "atlasInstall/aSingleSlotInstallReadsNoAuthoredTileset",
-		isolated<aSingleSlotInstallReadsNoAuthoredTileset> });
+	checks.push_back({ "atlasInstall/theInstallReadsNoFiles",
+		isolated<theInstallReadsNoFiles> });
 	checks.push_back({ "atlasInstall/everyShippedAgentPoseTileResolvesInTheInstalledAgentAtlas",
 		isolated<everyShippedAgentPoseTileResolvesInTheInstalledAgentAtlas> });
 	checks.push_back({ "atlasInstall/everyShippedFurnitureTileResolvesInTheInstalledFurnitureAtlas",
@@ -4103,8 +4047,8 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<theSectorSlotTakesItsSheetFromItsTilesetsDependency> });
 	checks.push_back({ "artworkReload/aChangedSecondSheetIsPickedUp",
 		isolated<reloadPicksUpAChangedSecondSheet> });
-	checks.push_back({ "artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry",
-		isolated<reloadRereadsTheAuthoredTilesetAndNotTheRegistry> });
+	checks.push_back({ "artworkReload/theAuthoredTilesetIsReread",
+		isolated<reloadRereadsTheAuthoredTileset> });
 	checks.push_back({ "artworkReload/oneReloadPicksUpAnEditedPngAndAnEditedTileset",
 		isolated<oneReloadPicksUpAnEditedPngAndAnEditedTileset> });
 	checks.push_back({ "artworkReload/theDrawnSheetIsStillTheDrawnSheetAfterAReload",

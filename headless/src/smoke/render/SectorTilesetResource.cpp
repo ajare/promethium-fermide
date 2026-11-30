@@ -1,10 +1,11 @@
 // The Sector TileSet is a resource (#1132, spec #1129).
 //
 // A tileset used to be a file the renderer opened, and which tileset
-// belonged to which pixel sheet was written down in `atlas-sets.yaml`, a
-// registry no code owned and nothing validated. One manifest record
+// belonged to which pixel sheet was written down in a side table no
+// code owned and nothing validated. One manifest record
 // replaces both: it names the tileset, the text file the tileset is
-// written in, and the `ImageSet` whose pixels it draws.
+// written in, and the `ImageSet` whose pixels it draws. That record is
+// now the only statement of the pairing (#1140).
 //
 // Every check here asks the resource manager. None of them constructs a
 // `SectorTilesetResource` by hand, because the thing worth knowing is not

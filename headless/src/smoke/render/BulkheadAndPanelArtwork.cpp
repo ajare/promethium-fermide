@@ -19,7 +19,7 @@
 // stable CPU seam ADR 0010 names. The atlas is installed the way the
 // render stack installs it - pixel regions from the `ImageSet` the
 // application manifest declares, render semantics from the authored
-// tileset the atlas-set registry names for it - so these checks exercise
+// tileset the manifest pairs with that sheet - so these checks exercise
 // the same pairing the application does.
 //
 // Screen space is top-left origin and the World is drawn with y growing up,

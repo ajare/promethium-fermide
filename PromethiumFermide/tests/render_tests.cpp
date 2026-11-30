@@ -97,30 +97,84 @@ void installTilesets(SectorTileset sectors, ObjectTileset const& objects,
   setAgentTileset(std::move(agents), kInstalled);
   setFurnitureTileset(std::move(furniture), kInstalled);
 }
-// Installs the four viewport atlases from the same source manifest and
-// atlas-set registry the game loads at run time. Each atlas is read from
-// its own sheet and its own authored tileset: since the #1013 terminus
-// deleted the merged `objects.png` sheet, the Objects, Agent and Furniture
-// atlases are three separate images with three separate tilesets, and a
-// check that paired all three with one file would be describing a bundle
-// that no longer exists.
+// Installs the four viewport atlases from the same source manifest the game
+// loads at run time. Each atlas is read from its own sheet and its own
+// authored tileset: since the #1013 terminus deleted the merged
+// `objects.png` sheet, the Objects, Agent and Furniture atlases are three
+// separate images with three separate tilesets, and a check that paired all
+// three with one file would be describing a bundle that no longer exists.
+//
+// The tileset behind each atlas comes out of the manifest's own dependency
+// graph, which is the pairing the application resolves at start-up: the
+// tileset record names a `Content` `TextFile`, and that record's `location`
+// is the authored YAML (#1134, #1140). There is no side table to read: the
+// side table this used to consult is gone, and a second statement of
+// a fact the manifest already makes is one that can drift.
 ObjectTileset installAtlases(std::filesystem::path const& directory) {
   auto manifest = YAML::LoadFile((directory / "Resources.yaml").string());
-  auto registry = YAML::LoadFile((directory / "atlas-sets.yaml").string());
   auto resource = [&](std::string const& name) {
     for (auto entry : manifest["Resources"]["Resource"])
       if (entry["name"].as<std::string>() == name) return entry;
     throw std::runtime_error("Missing manifest resource: " + name);
   };
-  // The authored tileset the atlas-set registry names for one atlas. The
-  // registry is the single mapping from a manifest `ImageSet` to the file
-  // that says what its tiles mean, so reading it here rather than naming a
-  // path keeps this honest about what the game actually installs.
+  // The `ref` one record declares under a dependency id, reading both the
+  // bare-map and the sequence spelling yaml-cpp gives a single dependency
+  // and a group of them.
+  auto dependencyRef = [&](YAML::Node const& record, std::string const& id) {
+    auto const holder = record["DependentResources"];
+    if (!holder.IsMap()) return std::string{};
+    auto const entries = holder["DependentResource"];
+    auto const read = [](YAML::Node const& entry, std::string const& id) {
+      if (entry.IsMap() && entry["id"] && entry["id"].as<std::string>() == id
+          && entry["ref"])
+        return entry["ref"].as<std::string>();
+      return std::string{};
+    };
+    if (entries.IsMap()) return read(entries, id);
+    if (entries.IsSequence())
+      for (auto const& entry : entries) {
+        auto const found = read(entry, id);
+        if (!found.empty()) return found;
+      }
+    return std::string{};
+  };
+  // The authored tileset behind one atlas: the tileset record whose
+  // `ImageSet` dependency names this sheet, then the `TextFile` that
+  // tileset names under `Content`, read from that record's own
+  // `location`. Every hop is required - a sheet no tileset claims, a
+  // tileset that declares no `Content`, or a `Content` with no `location`
+  // is a pairing that cannot be resolved, and says so with the atlas's
+  // name in the message.
   auto authoredFor = [&](std::string const& atlas) {
-    auto const entry = registry["sets"][atlas];
-    require(bool(entry), "The atlas-set registry names no tileset for " + atlas);
+    std::string tilesetName;
+    for (auto entry : manifest["Resources"]["Resource"]) {
+      YAML::Node const record = entry;
+      if (!record["type"].IsScalar()) continue;
+      auto const type = record["type"].as<std::string>();
+      if (type != "ObjectTileset" && type != "SectorTileset") continue;
+      if (dependencyRef(record, "ImageSet") == atlas) {
+        require(tilesetName.empty(), "Two tileset resources both claim the '"
+            + atlas + "' sheet: '" + tilesetName + "' and '"
+            + record["name"].as<std::string>() + "'");
+        tilesetName = record["name"].as<std::string>();
+      }
+    }
+    require(!tilesetName.empty(), "No tileset record in the manifest names the '"
+        + atlas + "' sheet as its `ImageSet`, so nothing says which authored "
+        "TileSet carries this sheet's render semantics");
+    auto const tileset = resource(tilesetName);
+    auto const content = dependencyRef(tileset, "Content");
+    require(!content.empty(), "The manifest's '" + tilesetName + "' tileset "
+        "record declares no `Content` dependency, so nothing says which "
+        "authored TileSet carries the '" + atlas + "' sheet's render semantics");
+    auto const contentRecord = resource(content);
+    require(contentRecord["type"].as<std::string>() == "TextFile",
+        "'" + tilesetName + "'s `Content` resolves to a '"
+        + contentRecord["type"].as<std::string>() + "', not a `TextFile`");
+    require(contentRecord["location"].IsScalar(), "'" + tilesetName + "'s "
+        "`TextFile` '" + content + "' declares no `location`");
     return AuthoredObjectTileset::load(
-        (directory / entry["tileset"].as<std::string>()).string());
+        (directory / contentRecord["location"].as<std::string>()).string());
   };
   // The pairing this test drives: every tile the manifest declares is looked
   // up in the authored tileset behind the atlas, and nothing about a tile is

@@ -1,8 +1,7 @@
 #pragma once
 
 // Which authored TileSet belongs to which atlas, read out of the
-// application manifest instead of out of the atlas-set registry file
-// (#1139, spec #1129).
+// application manifest itself (#1139, spec #1129).
 //
 // The manifest already carries the whole pairing, and carries it as the
 // thing the application actually runs on. A `SectorTileset` or
@@ -15,9 +14,10 @@
 //                -> `TextFile` record -> that record's `location`
 //
 // Reading the pairing this way means a check never has to be told twice.
-// The old atlas-set registry was a second statement of a fact the manifest
-// already made, and two statements of one fact is one that can drift. What
-// this header asks instead is whether the manifest's own declaration lines
+// The side table this replaced was a second statement of a fact the
+// manifest already made, and two statements of one fact is one that can
+// drift - and that table is gone now (#1140). What this header asks
+// instead is whether the manifest's own declaration lines
 // up with the file it points at.
 //
 // The second half of the point is the load. `loadAuthoredSector` and
