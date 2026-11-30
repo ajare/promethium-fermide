@@ -308,6 +308,11 @@ set(names
     artworkReload/oneReloadPicksUpAnEditedPngAndAnEditedTileset
     artworkReload/theDrawnSheetIsStillTheDrawnSheetAfterAReload
     artworkReload/aRefusedRepairingLeavesTheSheetExactlyAsItWas
+    artworkReload/aFailedObjectTilesetLeavesTheObjectsSlotExactlyAsItWas
+    artworkReload/aFailedAgentTilesetLeavesTheAgentSlotExactlyAsItWas
+    artworkReload/aFailedFurnitureTilesetLeavesTheFurnitureSlotExactlyAsItWas
+    artworkReload/aFailureDeeperInTheChainRePairsTheObjectSlotFromWhatItStillHolds
+    artworkReload/aGoodReloadAfterABrokenOneRestoresTheObjectSlotNormally
     artworkReload/oneSheetFailingNamesItAndLeavesTheOthersReloading
     artworkReload/twoSlotsCutFromOneImageDecodeThatImageOncePerReload
     artworkReload/theReloadArtworkButtonDrivesThisPass

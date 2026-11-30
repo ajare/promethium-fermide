@@ -3564,6 +3564,396 @@ namespace
 			"went on screen");
 	}
 
+	// ------------------------------------------------------------------
+	// #1144 - a reload that cannot re-read an object tileset leaves that
+	// slot drawing what it was drawing.
+	//
+	// The pass's second guarantee - that a reload never replaces a sheet it
+	// could not re-read with the empty sheet a refused *selection* stores -
+	// was written down for the whole pass and held only for the Sector
+	// sheets. The three object-shaped slots went through `installObjectSlot`,
+	// which always writes. That is the right shape for a selection: the
+	// operator asked for a set, and the answer to a set that cannot be
+	// paired is the empty one that paints magenta. It is the wrong shape for
+	// a reload, which asks nothing - and the tileset's own `create()`
+	// throwing leaves the resource holding an *empty* set, because the
+	// refresh destroys the resource before re-creating it and the throw
+	// leaves it uncreated. Installing what it holds is installing nothing:
+	// every Door, Window, Lift, Shuttle and Agent sprite goes magenta for
+	// the rest of the session, with no way back but a restart.
+	//
+	// The helpers below break one staged authored object tileset the way an
+	// artist's bad save breaks it, and read one slot's installed artwork
+	// back as lines through the surface the renderer draws with, so "exactly
+	// what it was" is a comparison and not an assertion.
+	// ------------------------------------------------------------------
+
+	// Reads a staged authored tileset into a tree the caller edits, and
+	// writes it back whole. Text substitution over a YAML file is how a
+	// check ends up editing the wrong `version:` key; this cannot.
+	YAML::Node loadStagedTilesetTree(std::filesystem::path const& authored)
+	{
+		return YAML::LoadFile(authored.string());
+	}
+
+	void saveStagedTilesetTree(std::filesystem::path const& authored,
+		YAML::Node const& tree)
+	{
+		std::ofstream out(authored.string());
+		require(bool(out), "Could not rewrite the staged authored tileset at "
+			+ authored.string());
+		out << YAML::Dump(tree);
+	}
+
+	// Rewrites a staged authored object tileset to a version its loader does
+	// not know. The file stays valid YAML and the `TextFile` behind it still
+	// reads it without complaint, so the throw is the tileset's own
+	// `create()` and not something further down the chain - which is the
+	// case the reload used to get wrong, and the commonest thing Reload
+	// Artwork is asked to pick up (#1144).
+	void breakObjectTilesetCreate(std::filesystem::path const& authored)
+	{
+		auto tree = loadStagedTilesetTree(authored);
+		require(tree["version"] && tree["version"].IsScalar(), "The staged "
+			"authored tileset at " + authored.string() + " declares no scalar "
+			"`version`, so there is nothing here to make its loader refuse");
+		auto const shipped = tree["version"].as<int>();
+		require(shipped == 1 || shipped == 2, "The staged authored tileset at "
+			+ authored.string() + " is already at version "
+			+ std::to_string(shipped) + ", which its loader refuses, so "
+			"'breaking' it here would prove nothing about a break");
+		tree["version"] = shipped + 10;
+		saveStagedTilesetTree(authored, tree);
+	}
+
+	// One object-shaped viewport slot, named every way a check needs it.
+	struct ObjectSlotProbe
+	{
+		char const* label;    // what the reload report calls the slot
+		char const* atlas;    // the staged sheet its tileset is cut from
+		char const* authored; // the staged authored tileset it reads
+		char const* prefix;   // its lines in a whole-quadruple snapshot
+		std::string pf::render::ViewportAtlasSlots::* diagnostic;
+	};
+
+	// One object-shaped slot's lines out of a whole-quadruple snapshot, so a
+	// check compares the one slot it broke and not the four slots' worth of
+	// lines it never touched. The snapshot reads each slot through the
+	// surface the renderer draws with - `objectTileArtwork` for the Objects
+	// slot, the sprite-size lookups for the Agent and Furniture slots - so
+	// two of these that agree line for line had the same artwork installed,
+	// and the first line that differs says which tile and how.
+	std::vector<std::string> slotLinesOf(std::vector<std::string> const& snapshot,
+		std::string const& prefix)
+	{
+		std::vector<std::string> lines;
+		for (auto const& line : snapshot)
+			if (line.rfind(prefix, 0) == 0) lines.push_back(line);
+		require(!lines.empty(), "A snapshot holds no line beginning '" + prefix
+			+ "', so the slot this check is about was never in it");
+		return lines;
+	}
+
+	// The first line of a slot's snapshot that says `<absent>`, empty when
+	// every tile resolves. A check that started from a slot holding nothing
+	// could not tell a preserved picture from a lost one.
+	std::string firstAbsentLineOf(std::vector<std::string> const& lines)
+	{
+		for (auto const& line : lines)
+			if (line.find("<absent>") != std::string::npos) return line;
+		return {};
+	}
+
+	// The first difference between two snapshots of one slot, spelled out
+	// for a failure message that has to say which tile moved rather than
+	// that one did.
+	std::string slotDifference(std::vector<std::string> const& before,
+		std::vector<std::string> const& after)
+	{
+		if (before.size() != after.size())
+			return "<" + std::to_string(before.size()) + " line(s) became "
+				+ std::to_string(after.size()) + ">";
+		for (std::size_t index = 0; index < before.size(); ++index)
+			if (before[index] != after[index])
+				return before[index] + "   ->   " + after[index];
+		return {};
+	}
+
+	// AC: a reload where an object tileset's own `create()` throws leaves
+	// that slot's installed artwork exactly what it was, and still reports
+	// the failure.
+	//
+	// The break is made after the slot has installed cleanly, so the check
+	// starts from artwork that exists and would be lost. The reload is then
+	// required to do the two things the ticket asks of it: keep the
+	// picture, and tell somebody the picture could not be re-read.
+	void requireObjectSlotSurvivesItsBrokenTileset(smoke::Context const& context,
+		std::string const& tag, ObjectSlotProbe const& probe)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, tag };
+		auto const entries = manifestEntries(YAML::LoadFile(
+			context.fixture("resources/Resources.yaml").string()));
+		auto const snapshot = [&entries]()
+		{
+			return captureInstalledQuadruple(entries);
+		};
+
+		auto const before = slotLinesOf(snapshot(), probe.prefix);
+		require(firstAbsentLineOf(before).empty(), "The '"
+			+ std::string(probe.label) + "' slot does not start this check "
+			"holding artwork for every tile its sheet declares - '"
+			+ firstAbsentLineOf(before) + "' - so there is nothing here for a "
+			"failed reload to keep, and the check would pass on an empty slot");
+
+		breakObjectTilesetCreate(world.staged.directory() / probe.authored);
+
+		ReloadObserver observer;
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			observer.callback());
+		auto const tilesetName = world.staged.slotName(probe.atlas);
+
+		// The break reached the resource it was aimed at: the refresh
+		// destroyed the tileset, its `create()` threw, and it came back
+		// holding nothing. This is the state the install used to write.
+		auto resource = std::dynamic_pointer_cast<pf::render::ObjectTilesetResource>(
+			world.staged.manager().getResource(tilesetName));
+		require(resource != nullptr, "The staged '" + tilesetName + "' is not "
+			"an `ObjectTilesetResource`, so this check broke something other "
+			"than the resource the '" + std::string(probe.label) + "' slot "
+			"reads");
+		require(resource->tileset().sprites.empty(), "The staged '" + tilesetName
+			+ "' resource still holds " + std::to_string(resource->tileset().sprites.size())
+			+ " sprite(s) after its `create()` was broken, so the reload never "
+			"reached the failure this check is about");
+		require(observer.times(tilesetName) == 1, "The refresh "
+			"did not try to re-create '" + tilesetName + "', so the failure "
+			"this check reports came from somewhere else");
+
+		// AC: the slot still reports the failure, on the slot itself and in
+		// the one-line report the reload hands to whoever pressed the button.
+		require(!reload.clean(), "The '" + std::string(probe.label)
+			+ "' tileset's own `create()` threw and the reload still reported "
+			"itself clean, so a slot that could not be re-read was counted as "
+			"having come back");
+		require(!(world.slots.*probe.diagnostic).empty(), "The '"
+			+ std::string(probe.label) + "' slot's own diagnostic came back "
+			"empty, so the Artwork panel would show nothing wrong with a slot "
+			"whose tileset could not be read");
+		require(reload.diagnostic().find(probe.label) != std::string::npos,
+			"The reload report does not name the '" + std::string(probe.label)
+			+ "' slot: " + reload.diagnostic());
+		require(reload.diagnostic().find("Unsupported object tileset version")
+			!= std::string::npos, "The reload report does not carry the "
+			"loader's own reason: " + reload.diagnostic());
+
+		// AC: the artwork is exactly what it was. Every tile the slot
+		// resolved before still resolves, at the same region, offset and
+		// drawn size, and no tile changed.
+		auto const after = slotLinesOf(snapshot(), probe.prefix);
+		require(firstAbsentLineOf(after).empty(), "The '" + std::string(probe.label)
+			+ "' slot lost a tile across a reload whose tileset could not be "
+			"re-read - '" + firstAbsentLineOf(after) + "' - which is the "
+			"wipe #1144 is about: the slot was handed the empty set the "
+			"resource was left holding instead of keeping the artwork it had");
+		require(slotDifference(before, after).empty(), "The '"
+			+ std::string(probe.label) + "' slot's installed artwork changed "
+			"across a reload whose tileset could not be re-read: "
+			+ slotDifference(before, after));
+
+		// The other two object slots came back clean, which is what makes
+		// this one slot's own failure and not the pass's.
+		for (auto const& slot : reload.slots)
+			if (slot.name != std::string(probe.label))
+				require(slot.diagnostic.empty(), "The '" + slot.name
+					+ "' slot reported a failure across a reload that broke "
+					"only the '" + std::string(probe.label) + "' tileset: "
+					+ slot.diagnostic);
+	}
+
+	void aFailedObjectTilesetLeavesTheObjectsSlotExactlyAsItWas(
+		smoke::Context const& context)
+	{
+		requireObjectSlotSurvivesItsBrokenTileset(context,
+			"reload-broken-objects-tileset",
+			{ "Objects", "ObjectAtlas", "textures/objects-new.tileset.yaml",
+				"objects/", &pf::render::ViewportAtlasSlots::objectDiagnostic });
+	}
+
+	void aFailedAgentTilesetLeavesTheAgentSlotExactlyAsItWas(
+		smoke::Context const& context)
+	{
+		requireObjectSlotSurvivesItsBrokenTileset(context,
+			"reload-broken-agent-tileset",
+			{ "Agent", "AgentAtlas", "textures/agents-new.tileset.yaml",
+				"agent/", &pf::render::ViewportAtlasSlots::agentDiagnostic });
+	}
+
+	void aFailedFurnitureTilesetLeavesTheFurnitureSlotExactlyAsItWas(
+		smoke::Context const& context)
+	{
+		requireObjectSlotSurvivesItsBrokenTileset(context,
+			"reload-broken-furniture-tileset",
+			{ "Furniture", "FurnitureAtlas",
+				"textures/furniture-new.tileset.yaml", "furniture/",
+				&pf::render::ViewportAtlasSlots::furnitureDiagnostic });
+	}
+
+	// AC: a throw deeper in the chain still re-pairs the slot from the
+	// tileset it still holds, unchanged from today.
+	//
+	// The `TextFile` is the first dependency the walk refreshes, so a
+	// failure there stops the walk before it reaches the tileset: the
+	// resource is never destroyed, keeps the set it parsed at start-up, and
+	// the reload pairs that against the sheet it still has and writes it.
+	// The picture is re-installed rather than preserved by omission, and the
+	// failure is still reported.
+	void aFailureDeeperInTheChainRePairsTheObjectSlotFromWhatItStillHolds(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-broken-object-textfile" };
+		auto const entries = manifestEntries(YAML::LoadFile(
+			context.fixture("resources/Resources.yaml").string()));
+
+		auto const before = slotLinesOf(captureInstalledQuadruple(entries),
+			"objects/");
+		require(firstAbsentLineOf(before).empty(), "The Objects slot does not "
+			"start this check holding artwork for every tile ObjectAtlas "
+			"declares, so there is nothing here to re-pair");
+
+		// The authored file goes away. The tileset's `create()` is never
+		// reached, because the read of the file it would parse is what fails.
+		auto const authored = world.staged.directory()
+			/ "textures/objects-new.tileset.yaml";
+		require(std::filesystem::exists(authored), "The staged authored "
+			"Objects tileset is not there to remove, so this check cannot "
+			"break the chain above the tileset");
+		std::filesystem::remove(authored);
+
+		ReloadObserver observer;
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			observer.callback());
+
+		require(!reload.clean(), "The Objects tileset's `TextFile` could not "
+			"be read and the reload still reported itself clean");
+		require(!(world.slots.*&pf::render::ViewportAtlasSlots::objectDiagnostic)
+			.empty(), "The Objects slot's own diagnostic came back empty, so "
+			"the Artwork panel would show nothing wrong with a tileset whose "
+			"file could not be read");
+		require(reload.diagnostic().find("Could not read in data stream")
+			!= std::string::npos, "The reload report does not carry the "
+			"read failure it died on: " + reload.diagnostic());
+
+		// The resource was never destroyed, so it still holds the set it
+		// parsed at start-up. This is the difference between this failure
+		// and the tileset's own `create()` throwing, and it is why the slot
+		// can be re-paired here at all.
+		auto resource = std::dynamic_pointer_cast<pf::render::ObjectTilesetResource>(
+			world.staged.manager().getResource(
+				world.staged.slotName("ObjectAtlas")));
+		require(resource != nullptr && !resource->tileset().sprites.empty(),
+			"The Objects tileset resource came back empty from a failure that "
+			"stopped above it, so the reload had nothing to re-pair and the "
+			"artwork below is not evidence of anything");
+
+		// And the slot still resolves every tile it resolved before.
+		auto const after = slotLinesOf(captureInstalledQuadruple(entries),
+			"objects/");
+		require(firstAbsentLineOf(after).empty(), "The Objects slot lost a "
+			"tile - '" + firstAbsentLineOf(after) + "' - across a reload that "
+			"failed above the tileset and had its artwork to re-pair from");
+		require(slotDifference(before, after).empty(), "The Objects slot's "
+			"installed artwork changed across a reload that failed above the "
+			"tileset: " + slotDifference(before, after));
+	}
+
+	// AC: a subsequent good reload restores the slot normally.
+	//
+	// What the break broke was the resource behind the slot, so that is what
+	// "normally" is measured against: the recovery pass is required to
+	// actually re-create the tileset - not skip it - to bring the set back
+	// whole rather than part-way, to report no failure, to clear the failure
+	// the broken pass left on the slot, and to leave the slot carrying the
+	// picture it carried before any of this. A pass that recovered by never
+	// trying, or that came back with a thinner set than the one that shipped,
+	// fails here.
+	//
+	// The slot's own picture is the one thing that never moves across the
+	// whole check, which is the point: the guarantee held through the break,
+	// and the repair put the thing behind it back where it belonged.
+	void aGoodReloadAfterABrokenOneRestoresTheObjectSlotNormally(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-recovered-objects" };
+		auto const entries = manifestEntries(YAML::LoadFile(
+			context.fixture("resources/Resources.yaml").string()));
+		auto const authored = world.staged.directory()
+			/ "textures/objects-new.tileset.yaml";
+		auto const tilesetName = world.staged.slotName("ObjectAtlas");
+		auto const resourceNow = [&world, &tilesetName]
+		{
+			return std::dynamic_pointer_cast<pf::render::ObjectTilesetResource>(
+				world.staged.manager().getResource(tilesetName));
+		};
+
+		auto const before = slotLinesOf(captureInstalledQuadruple(entries),
+			"objects/");
+		auto const shipped = resourceNow();
+		require(shipped != nullptr && !shipped->tileset().sprites.empty(),
+			"The '" + tilesetName + "' resource starts this check holding "
+			"nothing, so there is no set here for a break to lose and a "
+			"recovery to bring back");
+		auto const shippedCount = shipped->tileset().sprites.size();
+
+		breakObjectTilesetCreate(authored);
+		auto const broken = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			ReloadObserver{}.callback());
+		require(!broken.clean(), "The broken Objects reload reported itself "
+			"clean, so there is no break here to recover from");
+		require(resourceNow()->tileset().sprites.empty(), "The failed pass "
+			"left the '" + tilesetName + "' resource holding its set, so this "
+			"is not the broken state the recovery is measured against");
+
+		// Repaired: the file back at the version its loader knows.
+		auto tree = loadStagedTilesetTree(authored);
+		tree["version"] = 2;
+		saveStagedTilesetTree(authored, tree);
+
+		ReloadObserver observer;
+		auto const recovered = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			observer.callback());
+
+		require(recovered.clean(), "The repaired Objects reload reported a "
+			"failure: " + recovered.diagnostic());
+		require((world.slots.*&pf::render::ViewportAtlasSlots::objectDiagnostic)
+			.empty(), "The repaired reload left the Objects slot's diagnostic set "
+			"from the pass before it, so the panel would still show a failure "
+			"that had been repaired");
+		require(observer.times(tilesetName) == 1, "The repaired reload did not "
+			"re-create '" + tilesetName + "', so it recovered by not trying "
+			"rather than by succeeding");
+		require(resourceNow()->tileset().sprites.size() == shippedCount, "The "
+			"repaired reload brought back "
+			+ std::to_string(resourceNow()->tileset().sprites.size())
+			+ " sprite(s) into a set that shipped "
+			+ std::to_string(shippedCount) + ", so the resource is not whole");
+
+		// And the slot came back to exactly the picture it held before any
+		// of this: the guarantee held through the break, and the repair put
+		// the thing behind it back where it belonged.
+		require(slotDifference(before,
+			slotLinesOf(captureInstalledQuadruple(entries), "objects/")).empty(),
+			"The Objects slot's artwork is not what it was after a clean "
+			"recovery reload: " + slotDifference(before,
+				slotLinesOf(captureInstalledQuadruple(entries), "objects/")));
+	}
+
 	// AC: a failure in one sheet names that sheet and does not stop the
 	// other sheets reloading.
 	//
@@ -4055,6 +4445,16 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<theDrawnSheetIsStillTheDrawnSheetAfterAReload> });
 	checks.push_back({ "artworkReload/aRefusedRepairingLeavesTheSheetExactlyAsItWas",
 		isolated<aRefusedRepairingLeavesTheSheetExactlyAsItWas> });
+	checks.push_back({ "artworkReload/aFailedObjectTilesetLeavesTheObjectsSlotExactlyAsItWas",
+		isolated<aFailedObjectTilesetLeavesTheObjectsSlotExactlyAsItWas> });
+	checks.push_back({ "artworkReload/aFailedAgentTilesetLeavesTheAgentSlotExactlyAsItWas",
+		isolated<aFailedAgentTilesetLeavesTheAgentSlotExactlyAsItWas> });
+	checks.push_back({ "artworkReload/aFailedFurnitureTilesetLeavesTheFurnitureSlotExactlyAsItWas",
+		isolated<aFailedFurnitureTilesetLeavesTheFurnitureSlotExactlyAsItWas> });
+	checks.push_back({ "artworkReload/aFailureDeeperInTheChainRePairsTheObjectSlotFromWhatItStillHolds",
+		isolated<aFailureDeeperInTheChainRePairsTheObjectSlotFromWhatItStillHolds> });
+	checks.push_back({ "artworkReload/aGoodReloadAfterABrokenOneRestoresTheObjectSlotNormally",
+		isolated<aGoodReloadAfterABrokenOneRestoresTheObjectSlotNormally> });
 	checks.push_back({ "artworkReload/oneSheetFailingNamesItAndLeavesTheOthersReloading",
 		isolated<oneSheetFailingNamesItAndLeavesTheOthersReloading> });
 	checks.push_back({ "artworkReload/twoSlotsCutFromOneImageDecodeThatImageOncePerReload",

@@ -323,6 +323,32 @@ namespace pf::render
 		bool reloadSectorSheet(std::string const& slotName,
 			AtlasResource const& tileset, std::string& diagnostic);
 
+		// The reload shape of `installObjectSlot`, for the Objects, Agent and
+		// Furniture slots: builds the object tileset - and asks the Objects
+		// contract of it, when that slot is the one being reloaded - before
+		// anything is written, and writes only when all of that came back
+		// (#1144).
+		//
+		// The reason is the Sector reason stated again. `installObjectSlot`
+		// always writes, because it answers a selection: the operator asked
+		// for a set, and the answer to a set that cannot be paired is the
+		// empty one that paints magenta. A reload answers nothing. The slot it
+		// is re-reading is one already drawing, and the case this is built for
+		// is the commonest one Reload Artwork exists to pick up - the
+		// tileset's own `create()` throwing, which leaves the resource
+		// holding an *empty* tileset rather than the one it had. Writing that
+		// emptiness takes every Door, Window, Lift, Shuttle and Agent sprite off
+		// the screen for the rest of the session. So nothing is written until
+		// the build has come back whole, and the refusal is what the caller
+		// reports.
+		//
+		// Returns whether the slot was written. The refusal text is left in
+		// `diagnostic` either way, so the caller reports the same reason it
+		// would have reported had the write gone in.
+		bool reloadObjectSlot(std::string const& slotName,
+			AtlasResource const& tileset, void (*install)(ObjectTileset, TextureId),
+			std::string& diagnostic, bool enforceObjectContract);
+
 		// Installs the four viewport atlases as the tilesets the producers
 		// read, which is what a stack does at start-up. A selection change is
 		// not this: it installs one slot.
@@ -546,6 +572,12 @@ namespace pf::render
 	// could not be re-read with the empty sheet a refused *selection*
 	// stores - a reload picks nothing, so there is no refused choice to
 	// paint magenta for (#1095).
+	//
+	// That second one is now kept by the three object-shaped slots as well as
+	// by the Sector sheets. It was not: the Sector half built before it wrote
+	// and the object half wrote whatever it had, including nothing at all,
+	// which is what a slot whose tileset `create()` threw was left holding
+	// (#1144). All four now go through the reload shape of the write.
 	//
 	// One slot's failure is that slot's own. It is caught, named with the
 	// slot, and the pass carries on to the next one.

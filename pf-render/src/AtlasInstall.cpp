@@ -382,14 +382,26 @@ namespace pf::render
 				// could not be re-read is the more useful half of the report.
 				*slot.diagnostic = error.what();
 			}
-			// The install goes in whether or not the refresh came back, the
-			// way a selection installs what it has: the slot is re-paired from
-			// whatever its resource is holding, so a slot whose refresh was
-			// refused re-installs the artwork it already had rather than being
-			// left holding nothing.
-			installer.installObjectSlot(*slot.name, *slot.resource,
-				slot.installTiles, *slot.diagnostic, /*mandatory=*/ false,
-				slot.enforceObjectContract);
+			// The reload shape of the write, not the install shape (#1144).
+			// The install always writes what it built - including the empty set
+			// a refused *selection* stores, because a selection asked for that
+			// answer. A reload asked nothing, and the refresh above can leave
+			// this slot's resource holding nothing at all: a tileset whose own
+			// `create()` throws is destroyed first and never re-created, so it
+			// comes back empty and uncreated. Writing that would take every Door,
+			// Window, Lift, Shuttle and Agent sprite magenta for the rest of the
+			// session. So the tileset is built first and the slot is written only
+			// once the build has come back whole, and the refusal is what the
+			// report carries.
+			//
+			// A throw further down the chain still re-pairs the slot from the
+			// tileset it still holds, unchanged from today: the walk died in the
+			// TextFile, the Image or the `ImageSet`, this resource was never
+			// destroyed, and what it holds is still good artwork. The build
+			// succeeds, the write goes in, and the refresh failure is still
+			// reported above.
+			installer.reloadObjectSlot(*slot.name, *slot.resource,
+				slot.installTiles, *slot.diagnostic, slot.enforceObjectContract);
 			result.slots.push_back({ slot.label, *slot.diagnostic });
 		}
 		return result;
@@ -682,6 +694,52 @@ namespace pf::render
 		{
 			if (diagnostic.empty()) diagnostic = exception.what();
 			if (diagnostic.empty()) diagnostic = "the sheet could not be rebuilt";
+			return false;
+		}
+	}
+
+	bool AtlasInstaller::reloadObjectSlot(std::string const& slotName,
+		AtlasResource const& tileset, void (*install)(ObjectTileset, TextureId),
+		std::string& diagnostic, bool enforceObjectContract)
+	{
+		try
+		{
+			// Built, and asked the contract of the build, before anything is
+			// written. The write is the last statement, so a refusal at any
+			// earlier step - the resource is not an `ObjectTileset`, it
+			// declares no sheet, the sheet and the authored tiles will not
+			// pair, the Objects contract is not carried - leaves the slot
+			// drawing exactly what it was drawing before the reload was asked
+			// (#1144).
+			//
+			// The case this exists for is the one the install shape could not
+			// avoid: a tileset whose own `create()` threw has been destroyed
+			// and not re-created, so it holds an empty set, and installing what
+			// it holds is installing nothing. The build refuses that emptiness
+			// against the sheet it is cut from, and nothing goes in.
+			auto tiles = buildObjectTileset(slotName, tileset);
+			if (enforceObjectContract && tiles.declaresRenderSemantics)
+			{
+				// The same two questions `installObjectSlot` asks, of the same
+				// installed map (#1022, #1128). Asked before the write rather
+				// than answered after it, because a reload that reported a
+				// contract failure while putting the failing set on screen would
+				// still be drawing a Door's artwork outside the Door's
+				// collision - and a reload has no selection to blame for that,
+				// only a slot that was drawing fine a moment ago.
+				auto const refusal = checkObjectAtlasContract(slotName,
+					tiles.sprites);
+				if (!refusal.empty()) throw std::runtime_error(refusal);
+			}
+			install(std::move(tiles), kInstalledAtlasTexture);
+			return true;
+		}
+		catch (std::exception const& exception)
+		{
+			if (diagnostic.empty()) diagnostic = exception.what();
+			// Guarding the return value rather than the text is what keeps
+			// "nothing was written" from ever reading as a clean reload.
+			if (diagnostic.empty()) diagnostic = "the slot could not be rebuilt";
 			return false;
 		}
 	}
