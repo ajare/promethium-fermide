@@ -143,7 +143,14 @@ namespace pf::render
 		{
 			if (sheet.diagnostic.empty()) continue;
 			if (!joined.empty()) joined += "\n";
-			joined += sheet.diagnostic;
+			// The sheet is named on the way out rather than stored named, for
+			// the same reason the slot report below names its slot there: what
+			// the entry holds is then the same text the viewport slot that
+			// carries the sheet holds, and the name is added once by whoever
+			// joins. A name stored inside the reason would be read twice by
+			// the Artwork panel, which adds the slot's own name over it
+			// (#1146).
+			joined += sheet.name + ": " + sheet.diagnostic;
 		}
 		return joined;
 	}
@@ -215,9 +222,12 @@ namespace pf::render
 			}
 			catch (std::exception const& error)
 			{
-				// Named with the sheet, so the caller's report says which one
-				// and the walk carries on to the next.
-				failure = name + ": " + error.what();
+				// The reason is stored bare. The sheet's name is what the
+				// joined report adds, not what the reason carries: the slot
+				// that carries this sheet shows the same string under its own
+				// label, and a name written in here would be read twice
+				// (#1146). The walk still carries on to the next sheet.
+				failure = error.what();
 			}
 
 			if (failure.empty())
@@ -240,8 +250,9 @@ namespace pf::render
 					: installer.reloadSectorSheet(name, resource, diagnostic);
 				if (!written && diagnostic.empty())
 					diagnostic = "the sheet was not re-installed";
-				if (!diagnostic.empty())
-					failure = name + ": " + diagnostic;
+				// Bare, for the same reason as the catch above: the name is
+				// the join's, not the reason's (#1146).
+				failure = diagnostic;
 			}
 			result.sheets.push_back({ name, failure });
 		}
@@ -322,9 +333,12 @@ namespace pf::render
 			observer);
 		// The slot's own diagnostic follows the sheet the slot carries, so
 		// the Artwork panel keeps reporting it and the slot keeps painting
-		// magenta if that is the sheet that failed. A sheet the walk never
-		// reached is a sheet nothing was changed for, and there is nothing
-		// here to write over the slot's record of it.
+		// magenta if that is the sheet that failed. What it takes is the
+		// sheet's bare reason, not the sheet-named line the joined report
+		// makes: the panel adds the slot's own label, and a sheet name
+		// already inside the reason would be read twice (#1146). A sheet the
+		// walk never reached is a sheet nothing was changed for, and there
+		// is nothing here to write over the slot's record of it.
 		if (auto const* sheet = result.sector.find(slots.sectorName))
 			slots.sectorDiagnostic = sheet->diagnostic;
 		// The three object-shaped slots. They are not Sector sheets and so

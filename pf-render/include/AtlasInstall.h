@@ -410,7 +410,11 @@ namespace pf::render
 		{
 			std::string name;
 			// Empty means the sheet was re-read and re-installed. Anything
-			// else is the reason it was not.
+			// else is the reason it was not, stated bare: the sheet's name is
+			// what `diagnostic()` below adds, not what the reason carries.
+			// The viewport slot that carries this sheet holds this same string
+			// and the Artwork panel puts the slot's own label in front of it,
+			// so a name stored in here would be read twice (#1146).
 			std::string diagnostic;
 		};
 
@@ -420,6 +424,8 @@ namespace pf::render
 		bool clean() const;
 
 		// Every failure, one per line, in the order the sheets were walked.
+		// Each line leads with the sheet's name, which is what makes a
+		// multi-sheet failure still say which sheet each line is about.
 		std::string diagnostic() const;
 
 		// The entry recorded for one sheet, or nullptr when the walk never
@@ -455,8 +461,11 @@ namespace pf::render
 	// sheet goes back in alongside it: a reload changes what each sheet is
 	// made of, not which sheet is on screen.
 	//
-	// One sheet's failure is that sheet's own. It is caught, named in the
-	// result, and the walk goes on to the next sheet.
+	// One sheet's failure is that sheet's own. It is caught, recorded against
+	// the sheet, and the walk goes on to the next sheet. What is recorded is
+	// the reason alone; the name is added once, by the joined report, so the
+	// string a viewport slot shows under its own label and the string the
+	// report shows are the same string said once each (#1146).
 	//
 	// A sheet that failed is left exactly as it stood, and that is a promise
 	// made to each of the two shapes a failure here can take (#1095). The

@@ -547,9 +547,10 @@ namespace
 		//   sheet with the empty one a refused *selection* stores: a reload
 		//   picks nothing, so there is no refused choice to paint magenta
 		//   for (#1095).
-		// - One sheet's failure is that sheet's own. The walk names it and
-		//   moves on, and the slot keeps the diagnostic so the panel still
-		//   reports the sheet that could not be re-read.
+		// - One sheet's failure is that sheet's own. The walk records it and
+		//   moves on, and the slot keeps the reason bare so the panel names
+		//   the slot once rather than the slot and then the sheet (#1146).
+		//   The joined report is where the sheet gets named.
 		// - Two sheets cut from one image cost one decode for the whole
 		//   reload, because the Sector sheets and the three object-shaped
 		//   slots share one record of what the pass has refreshed.

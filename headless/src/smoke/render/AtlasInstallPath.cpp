@@ -36,6 +36,7 @@
 #include "AuthoredGridRegions.h"
 
 #include "AtlasInstall.h"
+#include "ArtworkSlots.h"
 #include "DrawTypes.h"
 #include "LocationPlan.h"
 #include "ObjectTileset.h"
@@ -3562,6 +3563,25 @@ namespace
 		require(registry.drawingName() == "SectorAtlasTiles", "The refused "
 			"sheet took the drawn role, so a sheet that could not be re-paired "
 			"went on screen");
+
+		// AC (#1146): what the walk recorded against the refused sheet is
+		// the reason alone. The sheet's name is what the joined report adds,
+		// which is what keeps a multi-sheet failure saying which sheet each
+		// line is about while the slot that carries a sheet still shows the
+		// same string under its own label without the sheet turning up twice.
+		auto const* refused = reload.sector.find("StationAtlasTiles");
+		require(refused != nullptr && !refused->diagnostic.empty(),
+			"The refused sheet left nothing recorded against it, so the report "
+			"has no failure left to name: " + reload.diagnostic());
+		require(refused->diagnostic.rfind("StationAtlasTiles: ", 0) != 0,
+			"The refused sheet's own diagnostic carries the sheet-name prefix "
+			"the report adds, so the name reaches the author twice: "
+			+ refused->diagnostic);
+		// Nothing else in the pass failed, so the whole report is the one
+		// refused sheet's line: the sheet named once, then the reason.
+		require(reload.diagnostic() == "StationAtlasTiles: " + refused->diagnostic,
+			"The joined reload report is not the refused sheet's name once and "
+			"then the bare reason: " + reload.diagnostic());
 	}
 
 	// ------------------------------------------------------------------
@@ -3605,13 +3625,15 @@ namespace
 		out << YAML::Dump(tree);
 	}
 
-	// Rewrites a staged authored object tileset to a version its loader does
-	// not know. The file stays valid YAML and the `TextFile` behind it still
+	// Rewrites a staged authored tileset to a version its loader does not
+	// know. The file stays valid YAML and the `TextFile` behind it still
 	// reads it without complaint, so the throw is the tileset's own
 	// `create()` and not something further down the chain - which is the
 	// case the reload used to get wrong, and the commonest thing Reload
-	// Artwork is asked to pick up (#1144).
-	void breakObjectTilesetCreate(std::filesystem::path const& authored)
+	// Artwork is asked to pick up (#1144). Either tileset type breaks the
+	// same way: both loaders validate the versions they were written for
+	// and refuse the rest.
+	void breakTilesetCreate(std::filesystem::path const& authored)
 	{
 		auto tree = loadStagedTilesetTree(authored);
 		require(tree["version"] && tree["version"].IsScalar(), "The staged "
@@ -3706,7 +3728,7 @@ namespace
 			+ firstAbsentLineOf(before) + "' - so there is nothing here for a "
 			"failed reload to keep, and the check would pass on an empty slot");
 
-		breakObjectTilesetCreate(world.staged.directory() / probe.authored);
+		breakTilesetCreate(world.staged.directory() / probe.authored);
 
 		ReloadObserver observer;
 		auto const reload = pf::render::reloadViewportArtwork(
@@ -3909,7 +3931,7 @@ namespace
 			"recovery to bring back");
 		auto const shippedCount = shipped->tileset().sprites.size();
 
-		breakObjectTilesetCreate(authored);
+		breakTilesetCreate(authored);
 		auto const broken = pf::render::reloadViewportArtwork(
 			world.staged.manager(), world.installer, world.slots,
 			ReloadObserver{}.callback());
@@ -3957,17 +3979,20 @@ namespace
 	// AC: a failure in one sheet names that sheet and does not stop the
 	// other sheets reloading.
 	//
-	// The Station sheet is the one that falls over, on the far side of the
-	// registry from the World's own sheet and on the other side of the pass
-	// from the three object-shaped slots. Everything else is required to
-	// have come back, and the report is required to say which one did not.
+	// The World's own sheet is the one that falls over. It is the sheet the
+	// Sector slot carries, which is what makes the panel's own line
+	// reachable from here: the slot's diagnostic is the string the Artwork
+	// panel puts behind its label, and #1146 is about that line naming the
+	// slot once. The Station sheet sits on the other side of the registry
+	// and the three object-shaped slots sit after the whole Sector walk, so
+	// everything the pass had left to do is required to have done it.
 	void oneSheetFailingNamesItAndLeavesTheOthersReloading(
 		smoke::Context const& context)
 	{
 		ClearInstalledTilesets guard;
 		ReloadedWorld world { context, "reload-one-sheet-fails" };
-		removeAuthoredSurface(world.staged.directory()
-			/ "textures/sectors.tileset.yaml", "corridor");
+		breakTilesetCreate(world.staged.directory()
+			/ "textures/sectors-new.tileset.yaml");
 
 		ReloadObserver observer;
 		auto const reload = pf::render::reloadViewportArtwork(
@@ -3975,17 +4000,21 @@ namespace
 			observer.callback());
 
 		auto const report = reload.diagnostic();
-		require(report.find("StationAtlasTiles") != std::string::npos,
+		require(report.find("SectorAtlasTiles") != std::string::npos,
 			"The reload report does not name the sheet that failed: " + report);
 		require(reload.sector.sheets.size() == 2, "The reload walked "
 			+ std::to_string(reload.sector.sheets.size()) + " Sector sheet(s) "
 			"out of a registry holding 2, so it stopped at the one that failed");
-		auto const* worldSheet = reload.sector.find("SectorAtlasTiles");
-		require(worldSheet != nullptr && worldSheet->diagnostic.empty(),
-			"The World's own Sector sheet did not reload after the Station "
-			"sheet's failure: "
-			+ (worldSheet == nullptr ? std::string("it is not in the result")
-				: worldSheet->diagnostic));
+		auto const* failed = reload.sector.find("SectorAtlasTiles");
+		require(failed != nullptr && !failed->diagnostic.empty(),
+			"The drawn sheet could not be re-read and the result recorded "
+			"nothing against it: " + report);
+		auto const* station = reload.sector.find("StationAtlasTiles");
+		require(station != nullptr && station->diagnostic.empty(),
+			"The Station Sector sheet did not reload after the drawn sheet's "
+			"failure: "
+			+ (station == nullptr ? std::string("it is not in the result")
+				: station->diagnostic));
 		require(reload.slots.size() == 3, "The pass reported "
 			+ std::to_string(reload.slots.size()) + " object-shaped slot(s); it "
 			"walks three, so a Sector failure cut one of them out of the pass");
@@ -3994,13 +4023,37 @@ namespace
 				"not reload after a Sector sheet's failure, so one sheet took "
 				"the rest of the pass down with it: " + slot.diagnostic);
 
+		// AC (#1146): the Sector slot's panel line names the slot once, in
+		// the shape the three object-shaped slots already use. The slot
+		// holds the sheet's bare reason rather than the sheet-named line the
+		// joined report makes, so the label the panel adds is the only
+		// naming the author gets.
+		require(world.slots.sectorDiagnostic == failed->diagnostic,
+			"The Sector slot's diagnostic is not the bare reason the walk "
+			"recorded for its sheet: '" + world.slots.sectorDiagnostic
+			+ "' against '" + failed->diagnostic + "'");
+		require(world.slots.sectorDiagnostic.rfind("SectorAtlasTiles: ", 0) != 0,
+			"The Sector slot's diagnostic still carries the sheet-name prefix "
+			"the reload used to write, so the panel's line names the sheet "
+			"before it says anything: " + world.slots.sectorDiagnostic);
+		auto const panelLine = editor::artworkSlotUnavailableText(
+			editor::ArtworkSlot::Sector, world.slots.sectorDiagnostic);
+		require(panelLine == "Sector Tileset unavailable: " + failed->diagnostic,
+			"The Sector slot's panel line is not its own label once and then "
+			"the reason: " + panelLine);
+
 		// The report saying the others came back is one thing; the manager
 		// having actually re-created them is the thing that says the pass
 		// carried on rather than skipping them.
-		require(observer.times("SectorAtlasTiles") == 1, "The World's own "
+		require(observer.times("SectorAtlasTiles") == 1, "The drawn "
 			"Sector sheet was refreshed " + std::to_string(
 				observer.times("SectorAtlasTiles")) + " time(s) by a pass that "
-			"was supposed to carry on past a failure: " + observer.joined());
+			"was supposed to carry on past its own failure: " + observer.joined());
+		require(observer.times("StationAtlasTiles") == 1, "The sheet on the "
+			"far side of the registry was refreshed " + std::to_string(
+				observer.times("StationAtlasTiles")) + " time(s) by a pass that "
+			"was supposed to carry on past the drawn sheet's failure: "
+			+ observer.joined());
 		require(observer.times("ObjectAtlasTiles") == 1
 			&& observer.times("AgentAtlasTiles") == 1
 			&& observer.times("FurnitureAtlasTiles") == 1,
