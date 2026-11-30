@@ -137,6 +137,7 @@ set(names
     dependencyRefresh/refreshingATilesetRefreshesItsWholeChainDeepestFirst
     dependencyRefresh/theWalkFollowsTheDeclaredListAndNotAKindOrder
     dependencyRefresh/aDependencyTwoPathsReachIsRefreshedOnce
+    dependencyRefresh/aDependencyWhoseRefreshThrewIsNotLeftAsRefreshed
     dependencyRefresh/twoSheetsCutFromOneImageRefreshThatImageOnce
     dependencyRefresh/aCycleInTheDeclaredListIsRefusedAndNotFollowed
     sectorSurfaceDrawContract/everyCellOfANoVariantSectorDrawsItsBaseTile

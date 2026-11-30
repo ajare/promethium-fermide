@@ -19,13 +19,16 @@
 // to be used on, because the claim is the thing that could quietly stop
 // being true.
 //
-// Three of the five chains below are not tilesets at all. A `ChainNode`
+// Three of the six chains below are not tilesets at all. A `ChainNode`
 // resource is a type the application does not have, linked by hand through
 // the protected `addDependentResource`; a diamond is two paths to one
 // shared node; a cycle is a graph with no bottom. If the walk only worked
 // for the four kinds it was written against, it would be the old list with
 // an extra step, and a check that only ever walks a tileset could not tell
-// the two apart.
+// the two apart. The sixth chain is the one where a shared dependency fails
+// to re-read (#1145), built on a resource whose `destroy()` deliberately
+// keeps its content so the failure is not hidden by the type's own
+// housekeeping.
 //
 // What is asserted:
 //
@@ -33,6 +36,9 @@
 //     is refreshed strictly after everything its own list reaches - and
 //     the text, the image and the parsed tiles are each observably re-read
 //     rather than kept;
+//   * a dependency whose refresh threw is left out of the caller's record,
+//     so a second consumer sharing it retries it and fails too rather than
+//     reporting clean against content that was never re-read;
 //   * the walk follows the declared list and not a kind order, on chains
 //     of a type it has never seen, at depths from one to thirteen;
 //   * a dependency two paths reach is refreshed once and not twice, and a
@@ -503,6 +509,99 @@ namespace
 		return node;
 	}
 
+	// A dependency that can be made to fail on refresh and that keeps what
+	// it last read through its own destruction (#1145).
+	//
+	// The shared-failed-dependency case cannot be built out of the shipped
+	// chain, because `TextFileResource::destroy()` clears its text: a second
+	// consumer that skipped the failed re-read then parses empty text and
+	// fails anyway, and it fails for a reason that has nothing to do with
+	// the walk. That accident is what this type removes. `destroy()` here is
+	// deliberately not self-clearing - which is what most resource types do
+	// - so after a failed refresh the resource is still holding the content
+	// of its last successful read, and "skipped the failed read" and
+	// "paired against content that was never re-read" become the same event
+	// rather than one hiding behind the other.
+	class FailingSharedResource final : public resources::Resource
+	{
+	public:
+		explicit FailingSharedResource(std::string const& name)
+			: Resource(name, "", "FailingShared", "", {}, nullptr)
+		{
+		}
+
+		// Broken from here on rather than for one attempt only: the case is a
+		// dependency that stays broken across the pass, so a second consumer
+		// cannot be counted on to find a working read waiting for it.
+		void breakOnRefresh() { mBroken = true; }
+
+		// What the resource is holding right now. `destroy()` leaves this
+		// alone, so after a failed refresh it still says what the last read
+		// that succeeded put there.
+		std::string const& content() const { return mContent; }
+		int creations() const { return mCreations; }
+		int destructions() const { return mDestructions; }
+
+	protected:
+		void create(resources::DataStreamPtr, resources::ResourceManager*) override
+		{
+			++mCreations;
+			if (mBroken)
+				throw std::runtime_error(getQualifiedName()
+					+ " is broken and refuses to read again");
+			mContent = "read-" + std::to_string(mCreations);
+		}
+
+		// Not self-clearing, on purpose. See the class comment.
+		void destroy() override { ++mDestructions; }
+
+	private:
+		int mCreations { 0 };
+		int mDestructions { 0 };
+		bool mBroken { false };
+		std::string mContent;
+	};
+
+	// A consumer that pairs against a dependency's content at create time,
+	// the way a tileset parses whatever its `Content` resource is holding.
+	// Recording the pairing is what makes "reported clean against content
+	// that was never re-read" an assertion about a value rather than a story
+	// about what some other type's destructor happens to do.
+	class PairingConsumerResource final : public resources::Resource
+	{
+	public:
+		PairingConsumerResource(std::string const& name,
+			std::shared_ptr<FailingSharedResource> const& content,
+			std::shared_ptr<resources::Resource> const& healthy)
+			: Resource(name, "", "PairingConsumer", "", {}, nullptr)
+			, mContent(content)
+		{
+			// Declared in this order on purpose. The walk goes down the list
+			// before it refreshes anything, so the dependency that refreshes
+			// cleanly is refreshed before the walk reaches the one that fails.
+			// A clean dependency sitting after the failure is never reached at
+			// all, and the half of the check that says an already-refreshed
+			// resource is still skipped would then be resting on nothing.
+			addDependentResource("Healthy", healthy);
+			addDependentResource("Content", content);
+		}
+
+		std::string const& pairedWith() const { return mPairedWith; }
+		int creations() const { return mCreations; }
+
+	protected:
+		void create(resources::DataStreamPtr, resources::ResourceManager*) override
+		{
+			++mCreations;
+			mPairedWith = mContent->content();
+		}
+
+	private:
+		std::shared_ptr<FailingSharedResource> mContent;
+		int mCreations { 0 };
+		std::string mPairedWith;
+	};
+
 	std::shared_ptr<resources::TextFileResource> contentOf(
 		resources::ResourcePtr const& resource)
 	{
@@ -743,6 +842,140 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
+	// AC: a resource whose refresh threw is not left in the caller's
+	// refreshed set, and a second consumer sharing it does not report clean
+	// while pairing against content that was never re-read.
+	// ------------------------------------------------------------------
+	void aDependencyWhoseRefreshThrewIsNotLeftAsRefreshed(
+		smoke::Context const&)
+	{
+		RefreshResourceManager manager {};
+		auto const shared = std::make_shared<FailingSharedResource>("SharedContent");
+		manager.addProgrammatic(shared);
+		auto const healthy = makeNode(manager, "SharedHealthy");
+		auto const first = std::make_shared<PairingConsumerResource>("FirstTiles",
+			shared, healthy);
+		manager.addProgrammatic(first);
+		auto const second = std::make_shared<PairingConsumerResource>("SecondTiles",
+			shared, healthy);
+		manager.addProgrammatic(second);
+		manager.create(first);
+		manager.create(second);
+
+		// The before-state: both consumers are standing on the one read the
+		// shared dependency took at create time, and nothing is broken yet.
+		require(shared->content() == "read-1", "The shared dependency's first "
+			"read left '" + shared->content() + "' rather than 'read-1', so the "
+			"pairing asserted below would not be measuring a re-read.");
+		require(first->pairedWith() == "read-1" && second->pairedWith() == "read-1",
+			"A consumer did not pair with the shared dependency's first read "
+			"before anything failed, so there is no stale pairing here to be "
+			"protected against.");
+
+		shared->breakOnRefresh();
+
+		RefreshRecorder recorder;
+		std::set<resources::Resource*> refreshed;
+		bool firstRefused = false;
+		std::string firstMessage;
+		try
+		{
+			pf::render::refreshWithDependencies(manager.manager(), first,
+				refreshed, recorder.callback());
+		}
+		catch (std::exception const& error)
+		{
+			firstRefused = true;
+			firstMessage = error.what();
+		}
+
+		require(firstRefused, "Refreshing a consumer whose shared dependency was "
+			"broken came back without an error, so the walk got no further than "
+			"nothing at all and reported that it had gone all the way.");
+		require(shared->creations() == 2, "The walk made "
+			+ std::to_string(shared->creations() - 1) + " attempt(s) at the shared "
+			"dependency's re-read; one was expected, and the throw is the failure "
+			"this check is built on rather than a thing to be avoided.");
+		require(shared->destructions() == 1, "The refresh did not destroy the "
+			"shared dependency before attempting to re-read it, so the resource "
+			"would not be standing in its post-destroy state and the stale content "
+			"asserted next would not be the state a later consumer would meet.");
+		// The point of this resource type: the failed refresh leaves the stale
+		// read behind. Anything that pairs with it from here is pairing with
+		// content that was never re-read.
+		require(shared->content() == "read-1", "The failed refresh left '"
+			+ shared->content() + "' in the dependency instead of the stale "
+			"'read-1' its last successful read put there, so this check would no "
+			"longer be able to tell a skipped read from a fresh one.");
+		require(refreshed.count(shared.get()) == 0, "The walk left the shared "
+			"dependency in the caller's refreshed set although its refresh threw. "
+			"That record is a claim that the pass re-read it, and the pass did "
+			"not; every later path sharing the set would skip a read that never "
+			"happened.");
+		require(refreshed.count(first.get()) == 0, "The walk recorded the "
+			"resource it started from as refreshed even though it died below it, "
+			"so the consumer that never got re-read is now marked as having been.");
+		require(first->creations() == 1, "The consumer above the failed "
+			"dependency was re-created " + std::to_string(first->creations())
+			+ " times; nothing below it was re-read, so it should not have been "
+			"rebuilt at all.");
+		// The clean dependency is the other half of the record: it was read
+		// again, and the failure next to it must not take that fact away.
+		require(refreshed.count(healthy.get()) > 0, "The dependency that "
+			"refreshed cleanly is not in the caller's set after a pass in which "
+			"it was refreshed; a later path would re-read it for nothing, and the "
+			"shared-read-once guarantee would be broken by an unrelated failure.");
+		require(healthy->creations() == 2, "The cleanly-refreshed dependency "
+			"reports " + std::to_string(healthy->creations()) + " creations after "
+			"one refresh pass, so it was not refreshed exactly once.");
+
+		// The second consumer, driven with the same set - which is exactly how
+		// one reload drives the Sector walk and the three object slots off one
+		// record (#1137).
+		bool secondRefused = false;
+		std::string secondMessage;
+		try
+		{
+			pf::render::refreshWithDependencies(manager.manager(), second,
+				refreshed, recorder.callback());
+		}
+		catch (std::exception const& error)
+		{
+			secondRefused = true;
+			secondMessage = error.what();
+		}
+
+		require(secondRefused, "The second consumer sharing the failed "
+			"dependency reported clean after a pass in which that dependency "
+			"failed to re-read. It was expected to retry the dependency and fail "
+			"on it; instead it went on pairing against '" + second->pairedWith()
+			+ "', content nothing re-read this pass. The first pass said '"
+			+ firstMessage + "'.");
+		require(shared->creations() == 3, "Across both passes the shared "
+			"dependency was read " + std::to_string(shared->creations() - 1)
+			+ " time(s) after the create-time read. Two were expected - one per "
+			"pass - and a count of one would mean the second consumer skipped it "
+			"on the strength of a record the failed refresh should not have left.");
+		require(second->creations() == 1 && second->pairedWith() == "read-1",
+			"The second consumer was rebuilt over the failed dependency ("
+			+ std::to_string(second->creations()) + " creations, paired with '"
+			+ second->pairedWith() + "'); a refusal is allowed to leave this "
+			"consumer exactly as it stood, and nothing else.");
+		require(refreshed.count(second.get()) == 0, "The second consumer is in "
+			"the refreshed set after a pass that refused it, so a third path "
+			"would skip a consumer that was never refreshed.");
+		require(secondMessage.find("SharedContent") != std::string::npos,
+			"The second refusal says '" + secondMessage + "'; a consumer that "
+			"failed on a shared dependency has to name it, because that is the "
+			"resource a reload report has to say could not be re-read.");
+		require(healthy->creations() == 2, "The cleanly-refreshed dependency "
+			"was refreshed again on the second pass (" + std::to_string(
+				healthy->creations()) + " creations). A resource the pass already "
+			"read is read once, and a failure elsewhere in the graph does not "
+			"void that.");
+	}
+
+	// ------------------------------------------------------------------
 	// AC: two sheets cut from one image cause that image to be refreshed
 	// once, not twice.
 	// ------------------------------------------------------------------
@@ -881,6 +1114,9 @@ void render_smoke::registerDependencyRefresh(std::vector<smoke::Check>& checks)
 	checks.push_back({
 		"dependencyRefresh/aDependencyTwoPathsReachIsRefreshedOnce",
 		isolated<aDependencyTwoPathsReachIsRefreshedOnce> });
+	checks.push_back({
+		"dependencyRefresh/aDependencyWhoseRefreshThrewIsNotLeftAsRefreshed",
+		isolated<aDependencyWhoseRefreshThrewIsNotLeftAsRefreshed> });
 	checks.push_back({
 		"dependencyRefresh/twoSheetsCutFromOneImageRefreshThatImageOnce",
 		isolated<twoSheetsCutFromOneImageRefreshThatImageOnce> });

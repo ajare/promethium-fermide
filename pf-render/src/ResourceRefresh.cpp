@@ -101,8 +101,22 @@ namespace pf::render
 			// out of them on the way through is current.
 			path.pop_back();
 			open.erase(resource.get());
-			refreshed.insert(resource.get());
+			// The read happens first and the record of it second, never the
+			// other way round (#1145).
+			//
+			// `refreshed` is the caller's and outlives this call, so what it
+			// says is a claim about the pass that later paths - later in this
+			// walk, and later calls made with the same set - act on. Marked
+			// before the refresh, a resource whose refresh threw would stay in
+			// the set as though it had been read, and every later path reaching
+			// it would skip it and pair against whatever that resource was
+			// holding before the failed read. The refresh is the only evidence
+			// that the read happened, so it is what the record is made from:
+			// if `refreshResource` throws, nothing is inserted here, the walk
+			// unwinds through its callers without recording them either, and
+			// the set is left saying only what this pass actually re-read.
 			manager.refreshResource(resource, observer);
+			refreshed.insert(resource.get());
 		}
 	}
 

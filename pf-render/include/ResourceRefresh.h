@@ -52,7 +52,16 @@ namespace pf::render
 	// function makes the dedup span the whole of those calls; that is how
 	// a reload of four slots costs one decode of an image two of them
 	// share. Every resource the walk refreshes is added to the set, the
-	// root included.
+	// root included, and only once its own refresh has returned: a resource
+	// whose refresh threw is left out (#1145). The set outlives the call and
+	// later paths act on what it says, so a resource recorded in it is a
+	// resource this pass really re-read. Recording a failed one would make
+	// every later path that shares it skip the read it never had and pair
+	// against content from before the failure; leaving it out makes the next
+	// path through retry it, and fail again in the open if it is still
+	// broken. A resource refreshed successfully earlier in the pass is still
+	// skipped, so the shared-read-once guarantee is untouched by a failure
+	// somewhere else in the graph.
 	//
 	// `observer`, when given, is handed to each `refreshResource` call and
 	// so sees the manager's own lifecycle transitions for each resource as
