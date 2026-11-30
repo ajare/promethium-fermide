@@ -9,8 +9,18 @@ not an editor rendering service: that service no longer exists, and the editor a
 the shipped game now take the same ownership and the same lifecycle from the module.
 Every other decision here stands unchanged - MPP performs the drawing, Dear ImGui
 composites the offscreen target, thick lines remain native line primitives and are
-not expanded into triangles, there are no project-specific tileset resource
-classes, and there are no parallel atlas metadata caches.
+not expanded into triangles. Two items that used to close that list are no longer
+true: there *are* now project-specific tileset resource classes, and the project
+*does* keep atlas metadata in a project-owned resource that the install takes it
+from.
+[ADR 0027](0027-tilesets-are-project-resource-classes-that-reference-an-image-set.md)
+supersedes both claims and says what replaced them - TileSets as `SectorTileset`
+and `ObjectTileset` resources that reference an `ImageSet`, with the parallel
+atlas-set registry deleted rather than kept honest. Read that ADR before treating
+either claim, or the Considered-option rejection below that each one rests on, as
+still standing: the first rejection is reversed outright, and the second now
+guards a boundary the new design respects by carrying no second statement that
+could diverge.
 
 Ticket #1014 amends the two rejections below that concern atlas metadata:
 "Introduce project-specific tile-set resource classes" and "Keep atlas

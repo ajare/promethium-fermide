@@ -12,9 +12,12 @@ The version 1 sheet this replaced - `resources/textures/objects.png`, a 320x960
 atlas on a 64x160 grid - was deleted when the #1013 transition ended (#1024).
 Its tileset file, `objects.tileset.yaml`, survives because the custom theme sheets
 share its vocabulary: `StationFurnitureAtlas` and `DoctorFemale1Atlas` author
-their semantics against it. Its `image` field names the sheet those rectangles
-were originally drawn against; nothing reads that field at runtime, because the
-install takes pixel regions from each theme's own `ImageSet` resource.
+their semantics against it. The file names no sheet of its own. Each theme's
+pixels are the `Image` record its own `ImageSet` depends on, and that is what the
+install cuts regions from; which sheet a tileset is cut from is a manifest fact -
+the tileset resource names its `ImageSet` dependency - and
+[ADR 0027](adr/0027-tilesets-are-project-resource-classes-that-reference-an-image-set.md)
+records why the tileset stopped carrying a path to it (#1141).
 
 `objects.tileset.yaml` records each sprite's cell and local content rectangle.
 The manifest's `tile_size` is the authored grid:
@@ -659,7 +662,9 @@ two dependencies: `Content`, the `TextFile` the tileset is written in, and
 `ImageSet`, the sheet its tiles are cut from. The tileset's declared resource
 type - `SectorTileset` or `ObjectTileset` - is checked against the slot the
 install is filling, so a mismatch is reported rather than silently loading the
-wrong shape.
+wrong shape. [ADR 0027](adr/0027-tilesets-are-project-resource-classes-that-reference-an-image-set.md)
+records why the tileset became a resource of those two types rather than a file
+the renderer opened.
 
 The pairing lives in the manifest because the manifest is what the application
 resolves at start-up. A second statement of the same fact somewhere else is one

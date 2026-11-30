@@ -1,10 +1,11 @@
 # Sector textures
 
-There is one sector renderer. `pf-render` loads the definition, installs the atlas
-as a Willpower `ImageSet` resource, and repeats its regions into the World command
-stream; the editor and the shipped game both draw from that same code and see the
-same result. The editor keeps no sector rendering of its own, and neither does the
-game. See [ADR 0010](adr/0010-render-world-canvases-with-mpp-and-manage-assets-as-resources.md)
+There is one sector renderer. `pf-render` takes the authored tileset as a
+`SectorTileset` resource and the sheet as a Willpower `ImageSet` resource that
+the tileset names as its own dependency, and repeats the sheet's regions into the
+World command stream; the editor and the shipped game both draw from that same
+code and see the same result. The editor keeps no sector rendering of its own,
+and neither does the game. See [ADR 0010](adr/0010-render-world-canvases-with-mpp-and-manage-assets-as-resources.md)
 and the `pf-render` module header for the boundary this sits behind.
 
 The renderer draws a Sector's surface one tile per World cell: the drawn area is
@@ -498,6 +499,11 @@ python3 scripts/generate_sector_atlas_new.py --check   # verify, as CI does
 The render smoke module checks the committed manifest and the paired `Image`
 against the tileset on every run, so a drift fails the build rather than showing
 up as artwork in the wrong place.
+
+The tileset is a resource rather than a file the renderer opens: `SectorAtlasTiles`
+names this file as its `Content` and `SectorAtlas` as its `ImageSet`, and
+[ADR 0027](adr/0027-tilesets-are-project-resource-classes-that-reference-an-image-set.md)
+records why the pairing moved into the manifest (#1132, #1140).
 
 ## The palette's variant sub-strip
 

@@ -127,7 +127,7 @@ An object placed in a Room, Corridor, or Facade, with a position, Local depth, a
 
 **Furniture definition**:
 A reusable description of Furniture's appearance and movement-point and route layout, shared by its placed instances.
-_Avoid_: Furniture instance, TileSet
+_Avoid_: Furniture instance; TileSet, as a synonym for this term - the avoid is against the substitution, not against the word, which names the authored render semantics of an atlas sheet
 
 **Furniture catalogue**:
 A reusable collection of Furniture definitions that may be shared by multiple Worlds.
@@ -538,7 +538,7 @@ _Avoid_: World document, tile-set metadata
 
 **Image set**:
 A Willpower resource that names rectangular regions of one atlas image. Whether a region is repeated is a World-renderer semantic rather than a separate resource type.
-_Avoid_: Tile set
+_Avoid_: Tile set, as a synonym for this resource - a TileSet is a sheet's authored render semantics, not its pixel regions
 
 **Sector surface variant**:
 One cell of a Sector's surface wearing a variant of its type's tile rather than that type's base. Recorded Sector-local - a column counted from the Sector's own left edge and a level counted up from its floor line - and carried on the Sector's construction record as well as on the live Sector, so the rebuild every structural edit performs replays the entries rather than losing them. The local key is re-derived on a resize so the artwork stays on the World cell it was painted on; a pure move leaves it unchanged because the artwork rides along with the Sector. Artwork only: a variant changes which tile a cell draws and nothing about traversal, capacity or simulation state.

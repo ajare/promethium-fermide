@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared generation for the `New` atlas sets (#1014, #1016).
+"""Shared generation for the `New` atlases (#1014, #1016).
 
 Every `New` atlas is authored once, as a version 2 tileset YAML file. This
 module turns that one authored file into the two artifacts the application
