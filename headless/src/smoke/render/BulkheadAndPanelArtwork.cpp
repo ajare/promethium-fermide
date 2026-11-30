@@ -866,7 +866,6 @@ namespace
 			std::ofstream out(path);
 			require(bool(out), "Could not write the refusal fixture");
 			out << "version: 2\n"
-				<< "image: objects-new.png\n"
 				<< "size: [768, 960]\n"
 				<< "tile_size: [128, 320]\n"
 				<< "sprites:\n"

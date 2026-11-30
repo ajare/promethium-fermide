@@ -123,7 +123,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
-			<< "image: invented.png\n"
 			<< "size: [1536, " << ((variants + 1) * 320) << "]\n"
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";

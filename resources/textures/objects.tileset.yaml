@@ -3,15 +3,14 @@
 # that share its vocabulary - `StationFurnitureAtlas` and
 # `DoctorFemale1Atlas` - because a version 1 object set carries the v1
 # required-tile contract and those sheets author no render offsets or drawn
-# sizes to move. The `image` field names the sheet these rectangles were
-# drawn against; that file is gone, and nothing reads the field at runtime -
-# the install takes pixel regions from each theme's own `ImageSet` resource,
-# so only the names declared here are load-bearing.
+# sizes to move. Each theme's sheet is the `Image` record its own
+# `ImageSet` depends on, and that is what the install cuts pixel regions
+# from; this file names no sheet of its own, so the tile names declared
+# here are the whole of what a reader takes from it (#1141).
 #
 # Pixel coordinates use top-left origin. Each cell is one world unit.
 # Content rectangles exclude alpha padding and may span adjacent storage cells.
 version: 1
-image: objects.png
 size: [320, 960]
 tile_size: [64, 160]
 sprites:

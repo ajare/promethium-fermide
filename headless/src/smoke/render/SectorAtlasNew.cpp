@@ -1028,7 +1028,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
-			<< "image: invented.png\n"
 			<< "size: [640, 960]\n"
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";
@@ -1054,7 +1053,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
-			<< "image: invented.png\n"
 			<< "size: [1536, 640]\n"
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";
@@ -1102,7 +1100,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
-			<< "image: invented.png\n"
 			<< "size: [" << (sheetColumns * 128) << ", 320]\n"
 			<< "tile_size: [128, 320]\n"
 			<< "sprites:\n";
@@ -1572,7 +1569,7 @@ namespace
 	{
 		using smoke::require;
 		auto const refusal = loadRefusal(context, "v1-variants",
-			"version: 1\nimage: invented.png\nsize: [1024, 1024]\n"
+			"version: 1\nsize: [1024, 1024]\n"
 			"regions:\n  room: [0, 0, 128, 128]\nvariants: 3\n");
 		require(refusal.find("no variant families") != std::string::npos,
 			"A version 1 sector tileset declaring variant families was accepted: "

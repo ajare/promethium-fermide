@@ -45,6 +45,13 @@ SURFACES = ["room", "corridor", "ladder", "lift", "shuttle", "stairwell",
 
 FRAME = "doorframe-room-1r-L0"
 
+# The stand-in manifest's own resource names, spelled once so the sheet
+# the test paints and the sheet the manifest declares cannot disagree.
+IMAGE_RESOURCE = "SectorAtlasImage"
+IMAGE_FILE = "invented.png"
+CONTENT_RESOURCE = "SectorsNewTilesetYaml"
+TILESET_RESOURCE = "SectorAtlasTiles"
+
 failures: list[str] = []
 
 
@@ -55,10 +62,13 @@ def check(condition: bool, message: str) -> None:
 
 def tileset_text(clause: str | None) -> str:
     """A conforming ten-surface version 2 tileset whose `overlays` key is
-    written as `clause`. A `None` clause leaves the key out of the file."""
+    written as `clause`. A `None` clause leaves the key out of the file.
+
+    No `image` key: the sheet is the manifest's fact, not the tileset's,
+    and the generator refuses a tileset that names one (#1141).
+    """
     lines = [
         "version: 2",
-        "image: invented.png",
         f"size: [{len(SURFACES) * TILE_WIDTH}, {2 * TILE_HEIGHT}]",
         f"tile_size: [{TILE_WIDTH}, {TILE_HEIGHT}]",
         "sprites:",
@@ -96,14 +106,35 @@ def expected_regions(frames: int) -> list[tuple[str, int, int, int, int]]:
     return sorted(regions)
 
 
-def manifest_text(entries: list[tuple[str, int, int, int, int]]) -> str:
-    """A manifest registering the SectorAtlas `ImageSet` with `entries`."""
-    lines = ["Resources:", "  Resource:", '    - name: "SectorAtlas"',
+def manifest_text(entries: list[tuple[str, int, int, int, int]],
+                 tileset_location: str) -> str:
+    """A manifest registering the SectorAtlas `ImageSet` with `entries`.
+
+    It registers the whole chain the generator now walks, not just the
+    region block: the `Image` the `ImageSet` depends on, and the
+    `SectorTileset` whose `Content` is the tileset being generated. The
+    generator resolves the sheet PNG and the tileset pairing from those
+    records, so a stand-in manifest that left them out would be testing a
+    manifest the shipped application could not load (#1141).
+    """
+    lines = ["Resources:", "  Resource:",
+             '    - type: "Image"',
+             f'      name: "{IMAGE_RESOURCE}"',
+             f'      location: "{IMAGE_FILE}"',
+             '    - type: "ImageSet"', '      name: "SectorAtlas"',
+             "      DependentResources:", "        DependentResource:",
+             '          id: "Image"', f'          ref: "{IMAGE_RESOURCE}"',
              "      Definitions:", "        Definition:", "          Images:",
              "            Image:"]
     for name, x, y, width, height in entries:
         lines.append(f'              - {{ name: "{name}", x: "{x}", y: "{y}", '
                      f'width: "{width}", height: "{height}" }}')
+    lines += ['    - type: "TextFile"', f'      name: "{CONTENT_RESOURCE}"',
+              f'      location: "{tileset_location}"',
+              '    - type: "SectorTileset"', f'      name: "{TILESET_RESOURCE}"',
+              "      DependentResources:", "        DependentResource:",
+              f'          - {{ id: "Content", ref: "{CONTENT_RESOURCE}" }}',
+              '          - { id: "ImageSet", ref: "SectorAtlas" }']
     return "\n".join(lines) + "\n"
 
 
@@ -174,10 +205,10 @@ for tag, clause, accepted, frames in SHAPES:
         # tileset states, and a manifest holding exactly the regions the
         # shape is supposed to author.
         if accepted:
-            atlas_new.render_placeholder(spec, tileset).save(
-                tileset_path.parent / tileset["image"])
+            atlas_new.render_placeholder(spec, tileset).save(root / IMAGE_FILE)
         manifest = root / "Resources.yaml"
-        manifest.write_text(manifest_text(expected), encoding="utf-8")
+        manifest.write_text(manifest_text(expected, tileset_path.name),
+                           encoding="utf-8")
 
         code, output = run_check(spec, manifest)
 

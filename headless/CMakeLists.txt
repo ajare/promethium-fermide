@@ -286,6 +286,17 @@ if(BUILD_TESTING)
     set_tests_properties(overlay-shape-contract PROPERTIES
         LABELS "harness;tools;validation-fast" TIMEOUT 60)
 
+    # The generator resolves the sheet PNG and the tileset pairing out of
+    # the manifest rather than out of a TileSet `image:` field the format
+    # no longer has, and gives a named reason for every broken hop: the
+    # sheet that is not where the manifest says, the sheet of the wrong
+    # size, the tileset resource that is missing, the `Content` that
+    # points at another file (#1141).
+    add_test(NAME tileset-wiring-contract COMMAND ${Python3_EXECUTABLE}
+        "${PF_REPO_ROOT}/scripts/tests/tileset_wiring.py")
+    set_tests_properties(tileset-wiring-contract PROPERTIES
+        LABELS "harness;tools;validation-fast" TIMEOUT 60)
+
     pf_add_headless_tool(pf-compatibility-probe src/CompatibilityProbe.cpp)
     set_target_properties(pf-compatibility-probe PROPERTIES FOLDER "Tests/Harness")
     add_test(NAME headless-compatibility-contract COMMAND ${Python3_EXECUTABLE}

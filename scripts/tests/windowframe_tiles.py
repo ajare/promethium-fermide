@@ -248,6 +248,17 @@ def load_tileset() -> dict:
         return yaml.safe_load(stream)
 
 
+def load_manifest() -> dict:
+    """The shipped application manifest, which is where the sheet PNG lives.
+
+    The tileset names no sheet (#1141); the `Image` record the `ImageSet`
+    depends on does, so every read of the committed sheet goes through
+    here.
+    """
+    with (ROOT / "resources/Resources.yaml").open(encoding="utf-8") as stream:
+        return yaml.safe_load(stream)
+
+
 def expected_hole(rect: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
     """The hole the glass rect allows, rounded down into whole pixels.
 
@@ -645,11 +656,15 @@ def main() -> int:
     # A tileset that states a hole and a sheet that never got punched is
     # the same wrong picture as no hole at all, and only one of the two
     # is visible in the file that was authored.
-    image_path = (ROOT / SECTOR.tileset).parent / tileset["image"]
+    # The sheet this check reads is the one the manifest points at, which
+    # is the one the application loads; the tileset names no sheet of its
+    # own (#1141).
+    manifest = load_manifest()
+    image_name, image_path = atlas_new.sheet_image(SECTOR, manifest)
     with Image.open(image_path) as sheet:
         sheet = sheet.convert("RGBA")
         check(sheet.size == (width, height),
-              f"the committed {tileset['image']} is {sheet.size[0]}x"
+              f"the committed {image_name} sheet is {sheet.size[0]}x"
               f"{sheet.size[1]}, the tileset states {width}x{height}")
         for name in GLASS_RECTS:
             sprite = overlays.get(name)
@@ -690,8 +705,6 @@ def main() -> int:
 
     # The manifest declares the frames, so the install pairs them and the
     # renderer can reach them.
-    with (ROOT / "resources/Resources.yaml").open(encoding="utf-8") as stream:
-        manifest = yaml.safe_load(stream)
     declared = {entry["name"]
                 for entry in atlas_new.manifest_entries(manifest, "SectorAtlas")}
     for name in GLASS_RECTS:

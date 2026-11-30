@@ -82,6 +82,17 @@ def load_tileset() -> dict:
         return yaml.safe_load(stream)
 
 
+def load_manifest() -> dict:
+    """The shipped application manifest, which is where the sheet PNG lives.
+
+    The tileset names no sheet (#1141); the `Image` record the `ImageSet`
+    depends on does, so every read of the committed sheet goes through
+    here.
+    """
+    with (ROOT / "resources/Resources.yaml").open(encoding="utf-8") as stream:
+        return yaml.safe_load(stream)
+
+
 def expected_hole(aperture: tuple[float, float, float]) -> tuple[int, int, int, int]:
     """The hole the aperture allows, rounded down into whole pixels.
 
@@ -156,7 +167,7 @@ def main() -> int:
     # A tileset that states a hole and a sheet that never got punched is
     # the same wrong picture as no hole at all, and only one of the two is
     # visible in the file that was authored.
-    image_path = (ROOT / SECTOR.tileset).parent / tileset["image"]
+    image_path = atlas_new.sheet_image(SECTOR, load_manifest())[1]
     with Image.open(image_path) as sheet:
         sheet = sheet.convert("RGBA")
         for name, aperture in APERTURES.items():
@@ -193,8 +204,7 @@ def main() -> int:
 
     # The manifest declares the frames, so the install pairs them and the
     # renderer can reach them.
-    with (ROOT / "resources/Resources.yaml").open(encoding="utf-8") as stream:
-        manifest = yaml.safe_load(stream)
+    manifest = load_manifest()
     declared = {entry["name"]
                 for entry in atlas_new.manifest_entries(manifest, "SectorAtlas")}
     for name in APERTURES:

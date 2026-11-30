@@ -78,7 +78,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 1\n"
-			<< "image: invented.png\n"
 			<< "size: [" << imageWidth << ", " << imageHeight << "]\n"
 			<< "tile_size: [" << tileWidth << ", " << tileHeight << "]\n"
 			<< "sprites:\n";
@@ -161,7 +160,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 2\n"
-			<< "image: invented.png\n"
 			<< "size: [" << imageWidth << ", " << imageHeight << "]\n"
 			<< "tile_size: [" << tileWidth << ", " << tileHeight << "]\n"
 			<< "sprites:\n";
@@ -245,7 +243,6 @@ namespace
 	{
 		std::ostringstream yaml;
 		yaml << "version: 1\n"
-			<< "image: invented.png\n"
 			<< "size: [" << kImageWidth << ", " << kImageHeight << "]\n"
 			<< "tile_size: [" << kTileWidth << ", " << kTileHeight << "]\n"
 			<< "sprites:\n";

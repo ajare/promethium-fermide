@@ -13,9 +13,13 @@
 #
 # The `ImageSet` entries the application manifest declares for this atlas
 # are generated from this file by `scripts/generate_sector_atlas_new.py`
-# and are checked against it by the render smoke module, so the two cannot
-# drift. Pixel regions are cut from `image` in top-left-origin pixels; the
-# semantics below are World units and never pixels.
+# and are checked against it by the generator's own check mode, so the two
+# cannot drift. Pixel regions are cut from the sheet the manifest names -
+# the `Image` record the `SectorAtlas` `ImageSet` depends on - in top-left
+# origin pixels; the semantics below are World units and never pixels.
+# This file names no sheet of its own. A field that did would be a second
+# statement of a fact the manifest already makes, and the generator refuses
+# one rather than read two (#1141).
 #
 # The authored grid is 128 x 320: one World cell at the size the World is
 # now drawn. Every Infrastructure tile fills its cell, so a Sector one cell
@@ -305,7 +309,6 @@
 # mismatch, so a swatch strip can size itself off the count without ever
 # being able to claim a tile the sheet does not draw.
 version: 2
-image: sectors-new.png
 size: [1920, 1920]
 tile_size: [128, 320]
 sprites:

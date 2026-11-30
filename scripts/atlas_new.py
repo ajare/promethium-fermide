@@ -5,22 +5,35 @@ Every `New` atlas is authored once, as a version 2 tileset YAML file. This
 module turns that one authored file into the two artifacts the application
 consumes:
 
-  * the packed placeholder PNG at the image size the tileset states, and
+  * the packed placeholder PNG, written where the manifest says that
+    atlas's sheet lives, at the sheet size the tileset states, and
   * the `ImageSet` pixel-region block the application manifest declares
     for that atlas.
 
 The `ImageSet` stays the runtime pixel-region contract ADR 0010 names; what
-it no longer is is hand-maintained. The render smoke module checks the
-committed manifest against the tileset on every run, so a drift fails the
-build rather than showing up as artwork in the wrong place.
+it no longer is is hand-maintained. The generator checks the committed
+manifest against the tileset on every run, so a drift fails the build
+rather than showing up as artwork in the wrong place.
+
+Where the sheet PNG lives is the manifest's fact and not the tileset's
+(#1141). The generator follows the atlas's `ImageSet` to its `Image`
+record and reads that record's `location`, so the file it verifies is the
+file the application loads rather than the file the tileset claimed. The
+same walk runs backwards for the wiring check: the atlas must have a
+`SectorTileset` or `ObjectTileset` resource paired to it, and that
+resource's `Content` must be the very tileset being generated. A pairing
+that is missing or mispointed fails here, before the application is ever
+run.
 
 Each atlas gets its own generated block in the manifest, marked with the
 tileset it was generated from, so several atlases can be generated into one
-manifest without colliding.
+manifest without colliding. The region block is all the generator writes:
+the `TextFile` and tileset records the walk above reads are the author's,
+and regenerating never touches them.
 
 Modes:
-  --check   verify the PNG and the manifest block already match the tileset
-            (the default, and what CI runs)
+  --check   verify the PNG, the manifest block and the tileset wiring all
+            match the tileset (the default, and what CI runs)
   --write   regenerate the PNG and rewrite the generated block in
             resources/Resources.yaml
 
@@ -30,6 +43,7 @@ Requires Pillow and PyYAML.
 from __future__ import annotations
 
 import argparse
+import os.path
 import pathlib
 import sys
 from dataclasses import dataclass
@@ -131,6 +145,19 @@ def load_tileset(spec: AtlasSpec) -> dict:
         tileset = yaml.safe_load(stream)
     if not isinstance(tileset, dict) or tileset.get("version") != 2:
         raise SystemExit(f"{path}: expected a version 2 authored tileset")
+    # The tileset names no sheet. It used to, and the generator checked the
+    # file the tileset pointed at - which was never the file the
+    # application loaded, because the application loads the one the
+    # manifest's `Image` record names. A field here could only agree with
+    # that by luck, and disagree by accident, so it is refused rather than
+    # ignored: an author who leaves one behind gets told where the sheet
+    # is actually declared (#1141).
+    if "image" in tileset:
+        raise SystemExit(
+            f"{path}: `image` is not a TileSet field. The sheet this atlas "
+            f"draws from is declared by the manifest's '{spec.atlas}' "
+            "`ImageSet` -> `Image` record, which is the file the application "
+            "loads; a second statement of it here is one that can drift.")
     width, height = tileset["size"]
     tile_width, tile_height = tileset["tile_size"]
     if width % tile_width or height % tile_height:
@@ -459,10 +486,216 @@ def manifest_entries(manifest: dict, atlas: str) -> list[dict]:
     raise SystemExit(f"{MANIFEST}: no {atlas} ImageSet is registered")
 
 
-def check_manifest(spec: AtlasSpec,
-                  regions: list[tuple[str, int, int, int, int]]) -> list[str]:
+# The manifest's own vocabulary for the walk this generator runs. These
+# are the strings `pf-render/include/TilesetResources.h` hands the
+# resource manager, restated here because the generator reads the
+# manifest as text and links against nothing.
+IMAGE_TYPE = "Image"
+IMAGE_SET_TYPE = "ImageSet"
+TEXT_FILE_TYPE = "TextFile"
+TILESET_TYPES = ("SectorTileset", "ObjectTileset")
+IMAGE_DEPENDENCY = "Image"
+IMAGE_SET_DEPENDENCY = "ImageSet"
+CONTENT_DEPENDENCY = "Content"
+
+
+def load_manifest() -> dict:
+    """The manifest this generator reads and writes, parsed once.
+
+    Every check below asks the same parsed document a question. Reading it
+    once keeps the checks from disagreeing with each other over a file that
+    changed underneath them mid-run.
+    """
     with MANIFEST.open(encoding="utf-8") as stream:
-        manifest = yaml.safe_load(stream)
+        return yaml.safe_load(stream)
+
+
+def resource_records(manifest: dict) -> list[dict]:
+    """Every resource record the manifest registers.
+
+    A record that is not a map is skipped rather than refused. Nothing
+    here answers for a name; a malformed record is reported by whichever
+    lookup was looking for the name it should have carried, which is the
+    place that can say what was wanted.
+    """
+    resources = manifest.get("Resources") if isinstance(manifest, dict) else None
+    entries = resources.get("Resource") if isinstance(resources, dict) else None
+    if not isinstance(entries, list):
+        raise SystemExit(f"{MANIFEST.name}: declares no `Resources.Resource` "
+                        "list of resource records")
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def resource_named(manifest: dict, name: str) -> dict | None:
+    """The record registered under `name`, or None when none is."""
+    for record in resource_records(manifest):
+        if record.get("name") == name:
+            return record
+    return None
+
+
+def type_of(record: dict) -> str:
+    """A record's declared type, spelled for a message."""
+    declared = record.get("type")
+    return f"`{declared}`" if isinstance(declared, str) and declared else "<no type>"
+
+
+def dependencies_of(record: dict) -> dict[str, str]:
+    """One record's `DependentResource` entries, as id -> ref.
+
+    The manifest spells one dependency as a bare map and several as a
+    list, and PyYAML reads those two spellings as two shapes. Both are
+    read here so a dependency is never quietly dropped - a tileset read
+    with half its dependencies is a tileset paired with no sheet.
+    """
+    holder = record.get("DependentResources")
+    if not isinstance(holder, dict):
+        return {}
+    entries = holder.get("DependentResource")
+    if isinstance(entries, dict):
+        entries = [entries]
+    if not isinstance(entries, list):
+        return {}
+    out: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        dependency, ref = entry.get("id"), entry.get("ref")
+        if dependency is None or ref is None:
+            continue
+        out[str(dependency)] = str(ref)
+    return out
+
+
+def sheet_image(spec: AtlasSpec, manifest: dict) -> tuple[str, pathlib.Path]:
+    """The sheet this atlas draws from: (its `Image` record name, its path).
+
+    The tileset used to name this file itself, and the generator then
+    checked the file the tileset claimed. Following the atlas's `ImageSet`
+    to its `Image` record and reading that record's `location` checks the
+    file the application will actually load, which is the whole of the
+    difference between a check that can drift and one that cannot
+    (#1141). Every hop is required: a missing one is a sheet whose pixels
+    have no declared home, and saying so here is cheaper than saying it at
+    start-up.
+    """
+    image_set = resource_named(manifest, spec.atlas)
+    if image_set is None:
+        raise SystemExit(f"{MANIFEST.name}: no '{spec.atlas}' resource is "
+                        "registered, so the sheet this generator writes has "
+                        "no declared home")
+    if image_set.get("type") != IMAGE_SET_TYPE:
+        raise SystemExit(f"{MANIFEST.name}: '{spec.atlas}' is registered as "
+                        f"{type_of(image_set)}, not the `ImageSet` this "
+                        "generator fills")
+    image_ref = dependencies_of(image_set).get(IMAGE_DEPENDENCY)
+    if image_ref is None:
+        raise SystemExit(f"{MANIFEST.name}: the '{spec.atlas}' `ImageSet` "
+                        f"declares no `{IMAGE_DEPENDENCY}` dependency, so the "
+                        "sheet its regions are cut into is not declared")
+    image = resource_named(manifest, image_ref)
+    if image is None:
+        raise SystemExit(f"{MANIFEST.name}: the '{spec.atlas}' `ImageSet` "
+                        f"names '{image_ref}' as its `{IMAGE_DEPENDENCY}`, and "
+                        "the manifest registers no such resource")
+    if image.get("type") != IMAGE_TYPE:
+        raise SystemExit(f"{MANIFEST.name}: '{image_ref}' is registered as "
+                        f"{type_of(image)}, not the `Image` the "
+                        f"'{spec.atlas}' `ImageSet` depends on")
+    location = image.get("location")
+    if not isinstance(location, str) or not location:
+        raise SystemExit(f"{MANIFEST.name}: the '{image_ref}' `Image` "
+                        "declares no `location`, so the sheet PNG cannot be "
+                        "found")
+    return image_ref, MANIFEST.parent / location
+
+
+def authored_location(spec: AtlasSpec) -> str:
+    """This tileset's path as a manifest `location`: relative to the
+    manifest's own directory, with forward slashes.
+
+    The comparison the wiring check makes is between two `location` strings,
+    and a `TextFile` record's location is read relative to the manifest.
+    Taking the same reference point here is what makes the two comparable
+    without either side guessing at the repository layout.
+    """
+    return os.path.relpath(spec.tileset_path, MANIFEST.parent).replace(os.sep, "/")
+
+
+def tileset_record(spec: AtlasSpec, manifest: dict) -> dict:
+    """The TileSet resource the manifest pairs with the atlas being written.
+
+    The pairing runs tileset -> sheet; this is the same edge read the other
+    way round, because the generator starts from the atlas it fills and
+    asks which authored set claims it.
+    """
+    matches = [record for record in resource_records(manifest)
+               if record.get("type") in TILESET_TYPES
+               and dependencies_of(record).get(IMAGE_SET_DEPENDENCY) == spec.atlas]
+    if not matches:
+        raise SystemExit(
+            f"{MANIFEST.name}: no `SectorTileset` or `ObjectTileset` resource "
+            f"names the '{spec.atlas}' `ImageSet` this generator fills, so "
+            f"nothing pairs {authored_location(spec)} with the atlas and the "
+            "application would have no render semantics for its tiles")
+    if len(matches) > 1:
+        names = ", ".join(sorted(f"'{record.get('name')}'" for record in matches))
+        raise SystemExit(
+            f"{MANIFEST.name}: {names} each name the '{spec.atlas}' `ImageSet`. "
+            "One atlas is drawn from one authored TileSet, and which of them "
+            "the resource manager pairs is whichever was registered last.")
+    return matches[0]
+
+
+def check_wiring(spec: AtlasSpec, manifest: dict) -> list[str]:
+    """The tileset resource exists and points back at the file in use.
+
+    The region block the generator writes and the `Content` the tileset
+    reads have to be the same file's output. A tileset paired to the wrong
+    YAML installs one file's semantics under another file's pixel regions,
+    which draws as artwork in the wrong place and says nothing about
+    where the mismatch came from. Every failure here names the resource it
+    followed and what it found (#1141).
+    """
+    try:
+        record = tileset_record(spec, manifest)
+    except SystemExit as refusal:
+        return [str(refusal.code)]
+    name = record.get("name")
+    content_ref = dependencies_of(record).get(CONTENT_DEPENDENCY)
+    if content_ref is None:
+        return [f"{MANIFEST.name}: the '{name}' {type_of(record)} paired with "
+               f"the '{spec.atlas}' `ImageSet` declares no "
+               f"`{CONTENT_DEPENDENCY}` dependency, so the manifest says "
+               f"nothing about which authored TileSet carries this sheet's "
+               f"render semantics, and this generator cannot check that it "
+               f"is '{authored_location(spec)}'"]
+    content = resource_named(manifest, content_ref)
+    if content is None:
+        return [f"{MANIFEST.name}: the '{name}' tileset names '{content_ref}' "
+               f"as its `{CONTENT_DEPENDENCY}`, and the manifest registers no "
+               "such resource"]
+    if content.get("type") != TEXT_FILE_TYPE:
+        return [f"{MANIFEST.name}: the '{name}' tileset's "
+               f"`{CONTENT_DEPENDENCY}` resolves to {type_of(content)}, not a "
+               "`TextFile`, so there is no authored YAML behind it"]
+    location = content.get("location")
+    expected = authored_location(spec)
+    if not isinstance(location, str) or not location:
+        return [f"{MANIFEST.name}: the '{content_ref}' `TextFile` behind the "
+               f"'{name}' tileset declares no `location`, so the authored "
+               "TileSet it carries cannot be found"]
+    if location != expected:
+        return [f"{MANIFEST.name}: the '{name}' tileset's `{CONTENT_DEPENDENCY}` "
+               f"'{content_ref}' reads '{location}', which is not the TileSet "
+               f"this generator is authoring ('{expected}'). The atlas would "
+               "install one file's render semantics under another file's "
+               "pixel regions."]
+    return []
+
+
+def check_manifest(spec: AtlasSpec, manifest: dict,
+                  regions: list[tuple[str, int, int, int, int]]) -> list[str]:
     expected = [{"name": name, "x": str(x), "y": str(y), "width": str(width),
                  "height": str(height)}
                 for name, x, y, width, height in regions]
@@ -476,10 +709,17 @@ def check_manifest(spec: AtlasSpec,
     return problems
 
 
-def check_image(spec: AtlasSpec, tileset: dict) -> list[str]:
-    image_path = spec.tileset_path.parent / tileset["image"]
+def check_image(spec: AtlasSpec, tileset: dict,
+               image_path: pathlib.Path) -> list[str]:
+    """The manifest-resolved sheet exists and is the size the tileset states.
+
+    The path comes from the manifest, not the tileset, so this is the size
+    of the file the application will load being checked against the grid
+    the tiles were authored on (#1141).
+    """
     if not image_path.is_file():
-        return [f"{image_path}: the packed atlas image is missing"]
+        return [f"{image_path}: the sheet the manifest points at for the "
+                f"'{spec.atlas}' atlas is missing"]
     with Image.open(image_path) as sheet:
         width, height = tileset["size"]
         if sheet.size != (width, height):
@@ -512,7 +752,8 @@ def run(spec: AtlasSpec) -> int:
         description=f"Generate the {spec.atlas} sheet and manifest entries.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true",
-                     help="verify the PNG and the manifest match the tileset")
+                     help="verify the PNG, the manifest block and the tileset "
+                     "wiring match the tileset")
     mode.add_argument("--write", action="store_true",
                      help="regenerate the PNG and the manifest's generated block")
     parser.add_argument("--emit", action="store_true",
@@ -527,21 +768,36 @@ def run(spec: AtlasSpec) -> int:
             print(line)
         return 0
 
+    # The sheet's home is read out of the manifest before anything is
+    # written or checked, so both modes act on the file the application
+    # loads rather than the file the tileset named (#1141).
+    manifest = load_manifest()
+    image_name, image_path = sheet_image(spec, manifest)
+
     if arguments.write:
+        if not image_path.parent.is_dir():
+            raise SystemExit(
+                f"{MANIFEST.name}: the '{image_name}' `Image` declares the "
+                f"location '{image_path}', whose directory does not exist. "
+                "The generator writes the sheet where the manifest says the "
+                "application will look for it, and will not invent a place "
+                "for it to live (#1141).")
         sheet = render_placeholder(spec, tileset)
-        sheet.save(spec.tileset_path.parent / tileset["image"])
+        sheet.save(image_path)
         write_manifest(spec, regions)
-        print(f"wrote {spec.tileset_path.parent / tileset['image']} and the "
-              f"{spec.atlas} entries in {MANIFEST.name}")
+        print(f"wrote {image_path} and the {spec.atlas} entries in "
+              f"{MANIFEST.name}")
         return 0
 
-    problems = check_image(spec, tileset) + check_manifest(spec, regions)
+    problems = ([*check_wiring(spec, manifest),
+                *check_image(spec, tileset, image_path),
+                *check_manifest(spec, manifest, regions)])
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         return 1
     print(f"{spec.atlas} matches its authored tileset "
-          f"({len(regions)} tiles)")
+          f"({len(regions)} tiles, sheet '{image_name}' at {image_path})")
     return 0
 
 

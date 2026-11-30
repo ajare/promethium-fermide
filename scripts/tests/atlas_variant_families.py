@@ -51,10 +51,14 @@ def refused(fn, expectation: str) -> str:
 
 
 def sheet(rows: int, sprites: dict, columns: int = 4) -> dict:
-    """An invented `columns`-wide sheet, `rows` deep, holding `sprites`."""
+    """An invented `columns`-wide sheet, `rows` deep, holding `sprites`.
+
+    No `image` key: the sheet a tileset authors is declared by the
+    manifest, not the tileset, and the generator refuses one that names it
+    (#1141).
+    """
     return {
         "version": 2,
-        "image": "invented.png",
         "size": [columns * TILE_WIDTH, rows * TILE_HEIGHT],
         "tile_size": [TILE_WIDTH, TILE_HEIGHT],
         "sprites": sprites,

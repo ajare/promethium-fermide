@@ -7,9 +7,13 @@
 #
 # The `ImageSet` entries the application manifest declares for this atlas
 # are generated from this file by `scripts/generate_agent_atlas_new.py`
-# and are checked against it by the render smoke module, so the two cannot
-# drift. Pixel regions are cut from `image` in top-left-origin pixels; the
-# semantics below are World units and never pixels.
+# and are checked against it by the generator's own check mode, so the two
+# cannot drift. Pixel regions are cut from the sheet the manifest names -
+# the `Image` record the `AgentAtlas` `ImageSet` depends on - in top-left
+# origin pixels; the semantics below are World units and never pixels.
+# This file names no sheet of its own. A field that did would be a second
+# statement of a fact the manifest already makes, and the generator refuses
+# one rather than read two (#1141).
 #
 # ## What this set is
 #
@@ -53,7 +57,6 @@
 # tile, which is what keeps the widest tile inside the image.
 
 version: 2
-image: agents-new.png
 size: [640, 1280]
 tile_size: [128, 320]
 
