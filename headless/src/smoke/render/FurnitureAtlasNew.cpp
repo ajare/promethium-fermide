@@ -25,6 +25,7 @@
 #include "ObjectTileset.h"
 #include "Render.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "UISettings.h"
 #include "WorldDrawList.h"
 
@@ -90,8 +91,27 @@ namespace
 
 	std::string const kFixture =
 		"headless/src/smoke/fixtures/furniture/furniture-atlas-new.furniture.lua";
-	std::string const kTileset = "resources/textures/furniture-new.tileset.yaml";
 	std::string const kFurnitureAtlas{ "FurnitureAtlas" };
+
+	// The authored TileSet behind a Furniture sheet is never named here. It
+	// comes out of the manifest's own declaration: the sheet to the
+	// `ObjectTileset` resource paired to it, to that resource's `Content`
+	// `TextFile`, to that record's `location` (#1139).
+	tileset_pairing::AtlasPairing requireObjectPairing(
+		smoke::Context const& context, std::string const& setName)
+	{
+		auto const pairing = tileset_pairing::requirePairing(context, setName);
+		require(pairing.object(), "The '" + setName + "' pairing resolves to a '"
+			+ pairing.tilesetType + "', not an `ObjectTileset`, so this sheet has "
+			"no object render semantics to draw with");
+		return pairing;
+	}
+
+	// The shipped Furniture sheet's authored YAML, at the resolved path.
+	std::filesystem::path furnitureAuthoredFixture(smoke::Context const& context)
+	{
+		return context.fixture(requireObjectPairing(context, kFurnitureAtlas).fixture());
+	}
 
 	// ------------------------------------------------------------------
 	// The atlas as the application holds it.
@@ -144,26 +164,9 @@ namespace
 		return YAML::LoadFile(context.fixture("resources/Resources.yaml").string());
 	}
 
-	// The authored atlas-set registry beside the manifest: which tileset is
-	// asked about for which atlas, and in which authored format.
-	std::map<std::string, std::string> atlasSetTilesets(
-		smoke::Context const& context)
-	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, std::string> sets;
-		for (auto const& entry : root["sets"])
-			sets[entry.first.as<std::string>()] =
-				entry.second["tileset"].as<std::string>();
-		return sets;
-	}
-
 	// Installs one Furniture atlas through the one install path the render
 	// stack uses: pixel regions from the manifest's `ImageSet`, render
-	// semantics from the authored tileset the atlas-set registry names for it.
+	// semantics from the authored tileset the manifest pairs with that sheet.
 	// Which sheet is installed is a parameter because the shipped-catalogue
 	// pairing is asserted against every `-New` Furniture atlas, and the old
 	// sheets are installed too to prove the Furniture art of every World that
@@ -203,13 +206,13 @@ namespace
 		auto const set = manifestResource(manifest, setName);
 		require(set.found && set.type == "ImageSet",
 			"The application manifest registers no " + setName + " ImageSet");
-		auto const tileset = atlasSetTilesets(context)[setName];
-		require(!tileset.empty(), "The atlas-set registry names no tileset for "
-			+ setName);
-		// The registry's paths are relative to the registry file, which sits
-		// in `resources/` beside the manifest.
+		// The pairing walked out of the manifest rather than read from a
+		// second statement of the same fact (#1139).
+		auto const pairing = requireObjectPairing(context, setName);
+		// The resolved `location` is relative to `resources/`, which is
+		// where the manifest's own records put it.
 		auto const authored = AuthoredObjectTileset::load(
-			context.fixture("resources/" + tileset));
+			context.fixture(pairing.fixture()));
 		require(!set.imageReference.empty(), setName
 			+ " ImageSet names no paired Image, so its pixel regions have no image");
 		auto const size = atlasImageSize(context,
@@ -228,10 +231,16 @@ namespace
 	// from the authored tileset.
 	ObjectTileset installNewFurnitureAtlas(smoke::Context const& context)
 	{
-		require(atlasSetTilesets(context)["FurnitureAtlas"]
-			== "textures/furniture-new.tileset.yaml",
-			"The atlas-set registry does not name furniture-new.tileset.yaml for "
-			"FurnitureAtlas");
+		// The manifest pairs the shipped Furniture sheet with the version 2
+		// authored set. Same fact the registry used to state twice, read
+		// once from the declaration the application runs on (#1139).
+		auto const pairing = requireObjectPairing(context, kFurnitureAtlas);
+		require(pairing.tilesetType == pf::render::kObjectTilesetType,
+			"The manifest does not pair " + kFurnitureAtlas + " with an "
+			"`ObjectTileset`");
+		require(pairing.location == "textures/furniture-new.tileset.yaml",
+			"The manifest pairs " + kFurnitureAtlas + " with the authored TileSet at '"
+			+ pairing.location + "', not the version 2 set the generator writes");
 		return installFurnitureAtlas(context, kFurnitureAtlas);
 	}
 
@@ -403,7 +412,8 @@ namespace
 	void tenRoleTilesAreRegisteredAtFullCellSize(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(
+			furnitureAuthoredFixture(context));
 		std::set<std::string> const expected{
 			"chair", "chair-L0",
 			"sofa-L0", "sofa-M0", "sofa-R0",
@@ -469,10 +479,16 @@ namespace
 				"Generated ImageSet entry for '" + name
 				+ "' drifted from the authored tileset's grid");
 		}
-		// The registry names this tileset for this atlas, as object tiles.
-		require(atlasSetTilesets(context)["FurnitureAtlas"]
-			== "textures/furniture-new.tileset.yaml",
-			"The atlas-set registry names no object tileset for FurnitureAtlas");
+		// The manifest pairs this sheet with an `ObjectTileset` resource, and
+		// that resource's `Content` `TextFile` is the authored file the
+		// generator wrote (#1139).
+		auto const pairing = requireObjectPairing(context, kFurnitureAtlas);
+		require(pairing.tilesetType == pf::render::kObjectTilesetType,
+			"The manifest does not pair " + kFurnitureAtlas + " with an "
+			"`ObjectTileset`");
+		require(pairing.location == "textures/furniture-new.tileset.yaml",
+			"The manifest pairs " + kFurnitureAtlas + " with the authored TileSet at '"
+			+ pairing.location + "', not the version 2 set the generator writes");
 	}
 
 	// ------------------------------------------------------------------
@@ -884,20 +900,22 @@ namespace
 		return catalogue + ":" + piece;
 	}
 
-	// The Furniture atlases a shipped catalogue is paired against, read
-	// from the atlas-set registry rather than hardcoded so the pairing fails
-	// loudly the day the registry stops naming one. Since the #1013 terminus
-	// dropped the `New` suffix there is exactly one: `FurnitureAtlas`. The
-	// themed `StationFurnitureAtlas` is a World's own choice and is not what
-	// the shipped catalogues are checked against here.
+	// The Furniture atlases a shipped catalogue is paired against, read out
+	// of the manifest's own pairings rather than hardcoded, so the pairing
+	// fails loudly the day the manifest stops declaring one. Since the
+	// #1013 terminus dropped the `New` suffix there is exactly one:
+	// `FurnitureAtlas`. The themed `StationFurnitureAtlas` is a World's own
+	// choice and is not what the shipped catalogues are checked against here.
 	std::vector<std::string> shippedDefaultFurnitureAtlases(
 		smoke::Context const& context)
 	{
+		auto const pairings = tileset_pairing::shippedPairings(context);
 		std::vector<std::string> names;
-		for (auto const& [name, tileset] : atlasSetTilesets(context))
-			if (name == "FurnitureAtlas") names.push_back(name);
-		require(!names.empty(), "The atlas-set registry names no FurnitureAtlas, "
-			"so the shipped catalogues have nothing to be paired against");
+		for (auto const& name : tileset_pairing::pairedAtlases(pairings))
+			if (name == kFurnitureAtlas) names.push_back(name);
+		require(!names.empty(), "The shipped manifest declares no `ObjectTileset` "
+			"paired to " + kFurnitureAtlas + ", so the shipped catalogues have "
+			"nothing to be paired against");
 		return names;
 	}
 
@@ -907,11 +925,13 @@ namespace
 	std::map<std::string, std::string> uncoveredFootprints(
 		smoke::Context const& context)
 	{
-		auto const root = YAML::LoadFile(context.fixture(kTileset).string());
+		auto const pairing = requireObjectPairing(context, kFurnitureAtlas);
+		auto const root = YAML::LoadFile(
+			context.fixture(pairing.fixture()).string());
 		std::map<std::string, std::string> uncovered;
 		auto const node = root["uncovered_footprints"];
 		if (!node) return uncovered;
-		require(node.IsMap(), "`uncovered_footprints` in " + kTileset
+		require(node.IsMap(), "`uncovered_footprints` in " + pairing.location
 			+ " must be a map of `<catalogue>:<piece>` to the reason this sheet "
 			"cannot carry it");
 		for (auto const& entry : node)
@@ -1024,7 +1044,9 @@ namespace
 						+ atlasName + " does not carry, so every placed " + piece.key
 						+ " draws the missing-tile magenta. Repoint the tile onto a "
 						+ atlasName + " tile, or record the gap under "
-						"`uncovered_footprints` in " + kTileset + " with the reason.");
+						"`uncovered_footprints` in "
+						+ requireObjectPairing(context, kFurnitureAtlas).location
+						+ " with the reason.");
 			}
 		}
 	}
@@ -1076,7 +1098,9 @@ namespace
 	void everyShippedFootprintIsCoveredOrRecorded(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(
+			furnitureAuthoredFixture(context));
+		auto const tilesetLocation = requireObjectPairing(context, kFurnitureAtlas).location;
 		auto const catalogues = shippedFurnitureCatalogues(context);
 		auto const uncovered = uncoveredFootprints(context);
 		std::set<std::string> recordedGaps;
@@ -1098,7 +1122,7 @@ namespace
 				+ piece.catalogueName + " names tile '" + missing + "', which "
 				+ kFurnitureAtlas + " does not carry, and the gap is recorded nowhere. "
 				"Repoint the tile onto a " + kFurnitureAtlas + " tile, or record it "
-				"under `uncovered_footprints` in " + kTileset + " with the reason this "
+				+ " under `uncovered_footprints` in " + tilesetLocation + " with the reason this "
 				"sheet cannot carry the piece.");
 			recordedGaps.insert(id);
 		}

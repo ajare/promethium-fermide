@@ -24,7 +24,7 @@
 //
 // The artwork is installed the way the render stack installs it - pixel
 // regions from the `ImageSet` the application manifest declares, render
-// semantics from the authored tileset the atlas-set registry names for it -
+// semantics from the authored tileset the manifest pairs with it -
 // so these checks exercise the same pairing the application does. Every
 // assertion is on the recorded WorldDrawList command vector, the stable CPU
 // seam ADR 0010 names, or on the refusal a malformed tileset gets at the
@@ -39,6 +39,7 @@
 #include "SectorDrawSheet.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "WorldDrawList.h"
 
 #include "core/Defines.h"
@@ -66,7 +67,28 @@ namespace
 
 	bool near(float a, float b) { return std::abs(a - b) < 0.01f; }
 
-	std::string const kTileset = "resources/textures/sectors-new.tileset.yaml";
+	// The sheet these checks draw from. Which authored TileSet carries its
+	// render semantics is not written down here - the manifest says it, and
+	// `sectorPairing` walks that declaration: `SectorAtlas` to the
+	// `SectorTileset` resource paired to it, to that resource's `Content`
+	// `TextFile`, to that record's `location` (#1139).
+	std::string const kAtlas = "SectorAtlas";
+
+	tileset_pairing::AtlasPairing sectorPairing(smoke::Context const& context)
+	{
+		auto const pairing = tileset_pairing::requirePairing(context, kAtlas);
+		require(pairing.sector(), "The '" + kAtlas + "' pairing resolves to a '"
+			+ pairing.tilesetType + "', not a `SectorTileset`, so this sheet has "
+			"no sector render semantics to draw with");
+		return pairing;
+	}
+
+	// The authored YAML behind the sheet, as a resolved fixture path ready
+	// to hand to a loader.
+	std::filesystem::path authoredFixture(smoke::Context const& context)
+	{
+		return context.fixture(sectorPairing(context).fixture());
+	}
 
 	// The ten surface-bearing Sector types that carry a variant family, by
 	// the tile name each one asks the atlas for.
@@ -216,23 +238,6 @@ namespace
 		return YAML::LoadFile(context.fixture("resources/Resources.yaml").string());
 	}
 
-	// The authored atlas-set registry beside the manifest: which tileset is
-	// asked about for which atlas, and in which authored format.
-	std::map<std::string, std::string> atlasSetTilesets(
-		smoke::Context const& context)
-	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, std::string> sets;
-		for (auto const& entry : root["sets"])
-			sets[entry.first.as<std::string>()] =
-				entry.second["tileset"].as<std::string>();
-		return sets;
-	}
-
 	// The PNG's own dimensions, read from its IHDR chunk. The tileset states
 	// the sheet size; the committed file has to agree with it, because the
 	// pixel regions are cut against that size.
@@ -259,17 +264,17 @@ namespace
 	SectorTileset installNewSectorAtlas(smoke::Context const& context)
 	{
 		auto const manifest = bundledManifest(context);
-		auto const set = manifestResource(manifest, "SectorAtlas");
+		auto const set = manifestResource(manifest, kAtlas);
 		require(set.found && set.type == "ImageSet",
 			"The application manifest registers no SectorAtlas ImageSet");
-		require(atlasSetTilesets(context)["SectorAtlas"]
-			== "textures/sectors-new.tileset.yaml",
-			"The atlas-set registry does not name sectors-new.tileset.yaml for "
-			"SectorAtlas");
-		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
+		// Read through the path-taking loader at the location the manifest
+		// resolved, so the semantics asserted below come from a fresh parse
+		// of the file on disk and not from the tileset object the install
+		// itself paired against (#1139).
+		auto const authored = AuthoredSectorTileset::load(authoredFixture(context));
 		require(authored.family == SectorTilesetFamily::New,
-			"sectors-new.tileset.yaml did not load as the New family its version 2 "
-			"format declares");
+			sectorPairing(context).location
+			+ " did not load as the New family its version 2 format declares");
 		SectorTileset installed;
 		installed.width = authored.width;
 		installed.height = authored.height;
@@ -503,7 +508,7 @@ namespace
 	void tenFullCellTilesAreRegistered(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredSectorTileset::load(authoredFixture(context));
 		// Ten bases each declaring a family of three, plus the two flat
 		// surfaces standing alone with no family of their own.
 		require(authored.surfaceNames.size()
@@ -666,10 +671,17 @@ namespace
 				"Generated ImageSet entry for '" + name
 				+ "' drifted from the authored tileset");
 		}
-		// The registry names this tileset for this atlas, as sector tiles.
-		require(atlasSetTilesets(context)["SectorAtlas"]
-			== "textures/sectors-new.tileset.yaml",
-			"The atlas-set registry names no sector tileset for SectorAtlas");
+		// The manifest pairs this sheet with a `SectorTileset` resource, and
+		// that resource's `Content` `TextFile` is the authored file the
+		// generator wrote. This is the fact the atlas-set registry used to
+		// state alongside the manifest's own, read once from the declaration
+		// the application actually runs on (#1139).
+		auto const pairing = sectorPairing(context);
+		require(pairing.tilesetType == pf::render::kSectorTilesetType,
+			"The manifest does not pair SectorAtlas with a `SectorTileset`");
+		require(pairing.location == "textures/sectors-new.tileset.yaml",
+			"The manifest pairs SectorAtlas with the authored TileSet at '" + pairing.location
+			+ "', not the version 2 set the generator writes");
 	}
 
 	// ------------------------------------------------------------------
@@ -1269,8 +1281,7 @@ namespace
 			+ std::to_string(set.tiles.size()) + " tiles instead of the twelve "
 			"surfaces plus the overlay");
 		// And the shipped set still loads with its doorframe block intact.
-		auto const without = AuthoredSectorTileset::load(
-			context.fixture(kTileset));
+		auto const without = AuthoredSectorTileset::load(authoredFixture(context));
 		require(!without.overlayNames.empty(),
 			"The shipped set lost its doorframe block");
 	}

@@ -1,8 +1,14 @@
 // AtlasInstallPath drives the shared renderer's atlas install path - the
-// `AtlasInstaller::installAtlasArtwork()` / `installAll()` pair the
-// application actually runs at start-up, and the per-slot install every
+// `AtlasInstaller::installAll()` pass the application runs at start-up and
+// the per-slot `installSectorSlot()` / `installObjectSlot()` install every
 // atlas selection runs (#1035) - against the manifest the application
 // actually ships.
+//
+// Which slot an atlas goes into is no longer something this file decides from
+// a registry: the pairing the manifest declares says it, by naming a
+// `SectorTileset` or an `ObjectTileset` resource for the sheet, and that
+// resource's `Content` `TextFile` says which authored file carries the
+// render semantics (#1139).
 //
 // Until #1030 every install assertion in this suite called `installAtlasTiles()`
 // by hand. That proved the helper and left its caller untested, which is the
@@ -39,6 +45,7 @@
 #include "SectorSheetHoldings.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "TilesetResources.h"
 #include "UISettings.h"
 #include "WorldDrawSegments.h"
@@ -128,7 +135,7 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
-	// The shipped manifest and the authored atlas-set registry.
+	// The shipped manifest, and the pairing it declares.
 	// ------------------------------------------------------------------
 
 	struct ManifestEntry
@@ -218,28 +225,37 @@ namespace
 		return entries;
 	}
 
-	struct RegistryEntry
-	{
-		std::string kind;
-		std::string tileset;
-	};
+	// The atlas-to-tileset pairing, read out of the shipped manifest rather
+	// than out of a second registry beside it (#1139). The walk is the one
+	// the resource manager itself resolves: the sheet to the `SectorTileset`
+	// or `ObjectTileset` resource paired to it, to that resource's
+	// `Content` `TextFile`, to that record's `location`. The resource type
+	// is the sector/object distinction from here on - there is no `kind`
+	// field to read, and nothing here compares one.
+	using tileset_pairing::AtlasPairing;
 
-	// The authored atlas-set registry beside the manifest: which tileset is
-	// asked about for which atlas, and in which authored format.
-	std::map<std::string, RegistryEntry> atlasSetRegistry(
-		smoke::Context const& context)
+	// Every authored render semantics one atlas's tileset declares, in the
+	// same map shape the install pairs against - cell and content, and no
+	// drawn rectangle (#1128). Read through the path-taking loader at the
+	// resolved location, which is a fresh parse of the bytes on disk: a
+	// check that compared the installed artwork against the tileset object
+	// the install itself parsed would be comparing a thing with itself.
+	AuthoredTileMap authoredTilesetTiles(smoke::Context const& context,
+		AtlasPairing const& pairing)
 	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, RegistryEntry> sets;
-		for (auto const& entry : root["sets"])
-			sets[entry.first.as<std::string>()] = RegistryEntry{
-				entry.second["kind"].as<std::string>(),
-				entry.second["tileset"].as<std::string>() };
-		return sets;
+		return tileset_pairing::loadAuthoredTiles(context, pairing);
+	}
+
+	// The sheet's authored tile size, which is what turns a cell and a
+	// cell-relative content rect into pixels. A set that authors no grid - a
+	// version 1 file - has none, and answers nothing.
+	std::optional<std::pair<int, int>> authoredTileSize(
+		smoke::Context const& context, AtlasPairing const& pairing)
+	{
+		auto const size = tileset_pairing::loadAuthoredYaml(context, pairing)
+			["tile_size"];
+		if (!size.IsSequence() || size.size() != 2) return std::nullopt;
+		return std::make_pair(size[0].as<int>(), size[1].as<int>());
 	}
 
 	// Every `ImageSet` the shipped manifest registers, in name order.
@@ -250,29 +266,6 @@ namespace
 		for (auto const& [name, entry] : entries)
 			if (entry.type == "ImageSet") names.push_back(name);
 		return names;
-	}
-
-	// The authored render semantics one atlas's tileset declares, in the
-	// same map shape the install pairs against - cell and content, and no
-	// drawn rectangle (#1128).
-	AuthoredTileMap authoredTilesetTiles(smoke::Context const& context,
-		RegistryEntry const& registry)
-	{
-		auto const path = context.fixture("resources/" + registry.tileset);
-		if (registry.kind == "sector") return AuthoredSectorTileset::load(path).tiles;
-		return AuthoredObjectTileset::load(path).sprites;
-	}
-
-	// The sheet's authored tile size, which is what turns a cell and a
-	// cell-relative content rect into pixels. A set that authors no grid - a
-	// version 1 file - has none, and answers nothing.
-	std::optional<std::pair<int, int>> authoredTileSize(
-		smoke::Context const& context, RegistryEntry const& registry)
-	{
-		auto const size = YAML::LoadFile(
-			context.fixture("resources/" + registry.tileset).string())["tile_size"];
-		if (!size.IsSequence() || size.size() != 2) return std::nullopt;
-		return std::make_pair(size[0].as<int>(), size[1].as<int>());
 	}
 
 	// The rectangle the authored grid *would* have implied for a tile: the
@@ -504,7 +497,7 @@ namespace
 				for (auto record : shipped["Resources"]["Resource"])
 					if (record.IsMap()) mutateRecord(record);
 			auto const entries = manifestEntries(shipped);
-			auto const registry = atlasSetRegistry(context);
+			auto const pairings = tileset_pairing::shippedPairings(context);
 			std::set<std::string> wanted(atlases.begin(), atlases.end());
 			require(!wanted.empty(), "An atlas directory was staged with no atlases "
 				"in it");
@@ -523,8 +516,9 @@ namespace
 					+ name + " resource");
 				require(atlas->second.type == "ImageSet", "The shipped manifest's "
 					+ name + " is a '" + atlas->second.type + "', not an `ImageSet`");
-				require(registry.count(name), "The atlas-set registry names no "
-					"authored tileset for " + name);
+				require(pairings.count(name), "The shipped manifest declares no "
+					"`SectorTileset` or `ObjectTileset` resource paired to the '" + name
+					+ "' `ImageSet`, so the staged manifest has no pairing to carry");
 				require(!atlas->second.imageReference.empty(), "The shipped " + name
 					+ " `ImageSet` references no `Image` resource");
 				imagesNeeded.insert(atlas->second.imageReference);
@@ -534,20 +528,20 @@ namespace
 			// staged atlas has to bring its tileset along (#1133 for the Sector
 			// slot, #1134 for the three object-shaped ones).
 			//
-			// Where the shipped manifest already declares a tileset for the
-			// sheet, that shipped record is cloned as it stands and its
-			// `Content` `TextFile` with it. Where it does not - the custom
-			// theme sheets gain their tileset records in #1135 - the pair is
-			// written here from the registry entry that says which authored
-			// file carries that sheet's semantics, so the staged manifest
-			// declares the same pairing the check installs through rather
-			// than the check hoping the install finds one somewhere else.
+			// The pairing is the shipped manifest's own, read through the same
+			// walk the resource manager resolves: the sheet to the tileset
+			// resource paired to it, to that resource's `Content` `TextFile`, to
+			// that record's `location`. Both records are cloned as they stand, so
+			// the staged manifest declares the pairing the shipped one declares
+			// rather than one this file wrote (#1139). A sheet the manifest pairs
+			// with nothing is refused here rather than staged behind a synthesized
+			// stand-in: a stand-in would let a slot go out with no shipped pairing
+			// and still look paired to every check below.
 			//
-			// The tileset's type follows the registry's kind: a `sector` sheet
-			// gets a `SectorTileset`, an `object` sheet gets an `ObjectTileset`.
-			// That type is the whole sector/object distinction from here on -
-			// which is what makes a sheet put in the wrong slot a refusal by
-			// type rather than a comparison of fields that happen to agree.
+			// The tileset's resource type is carried through unchanged, and that
+			// type is the whole sector/object distinction from here on - which is
+			// what makes a sheet put in the wrong slot a refusal by type rather
+			// than a comparison of fields that happen to agree.
 			//
 			// Keyed by atlas name, because that is the name every caller here
 			// passes; the tileset's own name is what staging worked out.
@@ -556,51 +550,23 @@ namespace
 				std::string tileset;
 				std::string content;
 				std::string type;
-				// True when neither record ships yet and both are written here.
-				bool synthesized{ false };
+				// The authored file the `Content` record names, relative to
+				// `resources/`, so staging copies the right bytes.
+				std::string location;
 			};
 			std::map<std::string, TilesetPair> tilesets;
 			std::set<std::string> tilesetsToClone;
 			std::set<std::string> tilesetTextsToClone;
-			std::size_t synthesizedTilesets{ 0 };
 			for (auto const& name : wanted)
 			{
-				auto const& kind = registry.at(name).kind;
-				require(kind == "sector" || kind == "object", "The atlas-set "
-					"registry gave '" + name + "' a kind of '" + kind + "', which is "
-					"neither 'sector' nor 'object', so staging cannot say what type of "
-					"tileset resource stands for it");
-				auto const tilesetType = kind == "sector"
-					? pf::render::kSectorTilesetType
-					: pf::render::kObjectTilesetType;
+				auto const& pairing = pairings.at(name);
 				TilesetPair pair;
-				pair.type = tilesetType;
-				pair.tileset = name + "Tiles";
-				for (auto const& entry : entries)
-				{
-					if (entry.second.type != tilesetType) continue;
-					if (dependencyRef(entry.second.dependencies,
-						pf::render::kTilesetImageSetDependency) != name) continue;
-					pair.tileset = entry.first;
-					pair.content = dependencyRef(entry.second.dependencies,
-						pf::render::kTilesetContentDependency);
-					require(!pair.content.empty(), "The shipped '" + entry.first
-						+ "' `" + tilesetType + "` pairs " + name + " but declares no "
-						"`Content` dependency, so the staged manifest cannot carry the "
-						"same pairing");
-					break;
-				}
-				if (pair.content.empty())
-				{
-					pair.synthesized = true;
-					pair.content = pair.tileset + "Yaml";
-					++synthesizedTilesets;
-				}
-				else
-				{
-					tilesetsToClone.insert(pair.tileset);
-					tilesetTextsToClone.insert(pair.content);
-				}
+				pair.type = pairing.tilesetType;
+				pair.tileset = pairing.tileset;
+				pair.content = pairing.content;
+				pair.location = pairing.location;
+				tilesetsToClone.insert(pair.tileset);
+				tilesetTextsToClone.insert(pair.content);
 				mTilesets.emplace(name, pair.tileset);
 				tilesets.emplace(name, std::move(pair));
 			}
@@ -633,41 +599,12 @@ namespace
 			require(stagedAtlases == wanted, "Staging dropped an atlas: asked for "
 				+ std::to_string(wanted.size()) + ", staged "
 				+ std::to_string(stagedAtlases.size()));
-			require(tilesetsToClone.size() + synthesizedTilesets
-				== tilesets.size(), "Staging dropped a tileset: "
-				+ std::to_string(tilesets.size()) + " atlases were asked "
-				"for and " + std::to_string(tilesetsToClone.size()) + " shipped plus "
-				+ std::to_string(synthesizedTilesets) + " synthesized came back, so a "
-				"viewport slot would be staged with nothing named for it");
+			require(tilesetsToClone.size() == tilesets.size(), "Staging dropped a "
+				"tileset: " + std::to_string(tilesets.size()) + " atlases were asked "
+				"for and " + std::to_string(tilesetsToClone.size()) + " shipped "
+				"tileset records came back, so a viewport slot would be staged with "
+				"nothing named for it");
 
-			// The pairs no shipped record covers, written in the shape the
-			// loader reads: a `TextFile` naming the authored file, and a
-			// tileset of the kind the registry says that sheet is, naming that
-			// text as its `Content` and the sheet as its `ImageSet` (#1132's
-			// shape, #1133's and #1134's use).
-			for (auto const& [atlas, pair] : tilesets)
-			{
-				if (!pair.synthesized) continue;
-				auto text = YAML::Node(YAML::NodeType::Map);
-				text["type"] = "TextFile";
-				text["name"] = pair.content;
-				text["location"] = registry.at(atlas).tileset;
-				records.push_back(text);
-				auto tileset = YAML::Node(YAML::NodeType::Map);
-				tileset["type"] = pair.type;
-				tileset["name"] = pair.tileset;
-				auto dependencies = YAML::Node(YAML::NodeType::Sequence);
-				auto content = YAML::Node(YAML::NodeType::Map);
-				content["id"] = pf::render::kTilesetContentDependency;
-				content["ref"] = pair.content;
-				dependencies.push_back(content);
-				auto imageSet = YAML::Node(YAML::NodeType::Map);
-				imageSet["id"] = pf::render::kTilesetImageSetDependency;
-				imageSet["ref"] = atlas;
-				dependencies.push_back(imageSet);
-				tileset["DependentResources"]["DependentResource"] = dependencies;
-				records.push_back(tileset);
-			}
 			// The deliberately broken pairings, each written against an authored
 			// file of its own kind so it parses, and each left with no `ImageSet`
 			// to cut from (#1133, #1134). A kind nothing staged here has no
@@ -675,24 +612,24 @@ namespace
 			// for that kind's unpaired tileset is told by the load, and a check
 			// that never asks is not made to stage atlases it does not want.
 			for (auto const& broken : std::vector<std::pair<std::string, std::string>>{
-				{"sector", kUnpairedSectorTiles}, {"object", kUnpairedObjectTiles}})
+				{ pf::render::kSectorTilesetType, kUnpairedSectorTiles },
+				{ pf::render::kObjectTilesetType, kUnpairedObjectTiles }})
 			{
-				auto const& borrowedKind = broken.first;
+				auto const& borrowedType = broken.first;
 				auto const& brokenName = broken.second;
 				std::string borrowedAtlas;
 				for (auto const& [name, pair] : tilesets)
 				{
-					if (registry.at(name).kind == borrowedKind) { borrowedAtlas = name; break; }
+					if (pair.type == borrowedType) { borrowedAtlas = name; break; }
 				}
 				if (borrowedAtlas.empty()) continue;
 				auto text = YAML::Node(YAML::NodeType::Map);
 				text["type"] = "TextFile";
 				text["name"] = brokenName + "Yaml";
-				text["location"] = registry.at(borrowedAtlas).tileset;
+				text["location"] = pairings.at(borrowedAtlas).location;
 				records.push_back(text);
 				auto tileset = YAML::Node(YAML::NodeType::Map);
-				tileset["type"] = borrowedKind == "sector" ? pf::render::kSectorTilesetType
-					: pf::render::kObjectTilesetType;
+				tileset["type"] = borrowedType;
 				tileset["name"] = brokenName;
 				auto dependencies = YAML::Node(YAML::NodeType::Sequence);
 				auto content = YAML::Node(YAML::NodeType::Map);
@@ -712,14 +649,11 @@ namespace
 				out << YAML::Dump(staged);
 			}
 
-			// The registry, the tilesets and the images the staged manifest
-			// names, copied at the same relative paths so every lookup the
-			// install makes resolves against the shipped bytes.
-			std::filesystem::copy_file(context.fixture("resources/atlas-sets.yaml"),
-				mDirectory / "atlas-sets.yaml",
-				std::filesystem::copy_options::overwrite_existing);
+			// The tilesets and the images the staged manifest names, copied at
+			// the same relative paths so every lookup the install makes resolves
+			// against the shipped bytes.
 			for (auto const& name : wanted)
-				copyShipped(context, mDirectory, registry.at(name).tileset);
+				copyShipped(context, mDirectory, pairings.at(name).location);
 			for (auto const& name : imagesNeeded)
 				copyShipped(context, mDirectory, entries.at(name).location);
 
@@ -798,14 +732,6 @@ namespace
 		return entry == reads.tilesetLoadsByAtlas.end() ? 0 : entry->second;
 	}
 
-	pf::render::AtlasAuthoredFormat registryFormat(std::string const& kind)
-	{
-		require(kind == "sector" || kind == "object", "The atlas-set registry gave "
-			"a kind of '" + kind + "', which is neither 'sector' nor 'object'");
-		return kind == "sector" ? pf::render::AtlasAuthoredFormat::SectorTiles
-			: pf::render::AtlasAuthoredFormat::ObjectTiles;
-	}
-
 	std::string regionsText(SectorTileRegion const& region)
 	{
 		return std::to_string(region.x) + "," + std::to_string(region.y) + " "
@@ -823,6 +749,84 @@ namespace
 	// what it installs is the manifest's pixels under the tileset's
 	// semantics.
 	// ------------------------------------------------------------------
+	// The object tiles the last `installObjectSlot` put through the capture
+	// seam. `installObjectSlot` takes a plain function pointer where the
+	// application passes `setObjectTileset`, so the installed map comes back
+	// through a file-scope holding rather than a return value. Each check
+	// reads it immediately after its own install, and nothing else in this
+	// file installs through this seam.
+	ObjectTileset gInstalledObjectTiles{};
+
+	void captureInstalledObjectTiles(ObjectTileset tileset, TextureId)
+	{
+		gInstalledObjectTiles = std::move(tileset);
+	}
+
+	// What one slot install produced: the installed tile artwork and the
+	// sheet dimensions the install took from the committed image, or the
+	// refusal it got instead.
+	struct SlotInstallResult
+	{
+		TileArtworkMap tiles;
+		int width{}, height{};
+		std::string refusal;
+	};
+
+	// Installs one staged atlas through the live slot its own resource type
+	// selects: `installSectorSlot` for a `SectorTileset`, `installObjectSlot`
+	// for an `ObjectTileset`. This is the seam the application runs at
+	// start-up and on every atlas selection, so every assertion made against
+	// the result is made against the install the game performs. The legacy
+	// `installAtlasArtwork()` entry point, which took the sheet plus a format
+	// enum chosen from the atlas-set registry, is not what these checks drive
+	// any more: the pairing now decides both the slot and the authored file,
+	// and it comes from the manifest (#1139).
+	SlotInstallResult installThroughSlot(
+		StagedAtlasDirectory const& staged,
+		pf::render::AtlasInstaller& installer,
+		std::string const& name,
+		tileset_pairing::AtlasPairing const& pairing)
+	{
+		SlotInstallResult result;
+		std::string diagnostic;
+		try
+		{
+			if (pairing.sector())
+			{
+				installer.installSectorSlot(name, staged.loadSector(name), diagnostic);
+			}
+			else
+			{
+				gInstalledObjectTiles = ObjectTileset{};
+				installer.installObjectSlot(name, staged.loadObject(name),
+					&captureInstalledObjectTiles, diagnostic, false, false);
+			}
+		}
+		catch (std::exception const& error)
+		{
+			result.refusal = error.what();
+			return result;
+		}
+		if (!diagnostic.empty()) { result.refusal = diagnostic; return result; }
+		if (pairing.sector())
+		{
+			auto const* sheet = pf::render::sectorSheetRegistry().find(name);
+			require(sheet != nullptr, "The '" + name + "' Sector install reported no "
+				"refusal but keyed no sheet under that name, so the install "
+				"installed nothing and said nothing");
+			result.tiles = sheet->tileset.tiles;
+			result.width = sheet->tileset.width;
+			result.height = sheet->tileset.height;
+		}
+		else
+		{
+			result.tiles = gInstalledObjectTiles.sprites;
+			result.width = gInstalledObjectTiles.width;
+			result.height = gInstalledObjectTiles.height;
+		}
+		return result;
+	}
+
 	void everyRegisteredImageSetInstallsFromTheShippedManifest(
 		smoke::Context const& context)
 	{
@@ -830,7 +834,7 @@ namespace
 		auto const manifest = YAML::LoadFile(
 			context.fixture("resources/Resources.yaml").string());
 		auto const entries = manifestEntries(manifest);
-		auto const registry = atlasSetRegistry(context);
+		auto const pairings = tileset_pairing::shippedPairings(context);
 		auto const atlases = registeredImageSets(entries);
 
 		// AC: all seven registered `ImageSet`s - the four viewport atlases
@@ -843,36 +847,26 @@ namespace
 			"being asserted against " + std::to_string(atlases.size())
 			+ ", and every atlas outside this set installs untested. The bundle "
 			"ships the four viewport atlases and the three themed sheets.");
-		// AC: every registered atlas is covered by the atlas-set registry.
+		// AC: every registered atlas is paired with a tileset resource by the
+		// shipped manifest itself - not by a registry file beside it.
 		for (auto const& name : atlases)
-			require(registry.count(name), "The shipped manifest registers the "
-				+ name + " `ImageSet` but resources/atlas-sets.yaml names no "
-				"authored tileset for it, so the install has no render semantics "
-				"to pair its pixels with");
+			require(pairings.count(name), "The shipped manifest registers the "
+				+ name + " `ImageSet` but pairs no `SectorTileset` or "
+				"`ObjectTileset` resource with it, so the install has no render "
+				"semantics to pair its pixels with");
 
 		StagedAtlasDirectory staged{ context, "shipped-atlases", atlases };
 		pf::render::AtlasInstaller installer;
 		std::size_t tilesChecked{};
 		for (auto const& name : atlases)
 		{
-			auto const set = staged.load(name);
-			auto const entry = registry.at(name);
-			auto const format = registryFormat(entry.kind);
-			std::string refusal;
-			pf::render::InstalledAtlas installed;
-			try
-			{
-				installed = installer.installAtlasArtwork(name, set, format);
-			}
-			catch (std::exception const& error)
-			{
-				refusal = error.what();
-			}
-			require(refusal.empty(), "Installing the shipped " + name + " atlas "
-				+ "through the render stack's own install path was refused: "
-				+ refusal);
+			auto const pairing = pairings.at(name);
+			auto const installed = installThroughSlot(staged, installer, name, pairing);
+			require(installed.refusal.empty(), "Installing the shipped " + name
+				+ " atlas through the render stack's own slot install path was "
+				"refused: " + installed.refusal);
 
-			auto const authored = authoredTilesetTiles(context, entry);
+			auto const authored = authoredTilesetTiles(context, pairing);
 			auto const [imageWidth, imageHeight] = pngSize(
 				context.fixture("resources/"
 					+ entries.at(entries.at(name).imageReference).location));
@@ -906,21 +900,21 @@ namespace
 					"`ImageSet`");
 				auto const author = authored.find(tile);
 				require(author != authored.end(), who + "has no entry in its "
-					"authored tileset " + entry.tileset + ", so its render "
+					"authored tileset " + pairing.location + ", so its render "
 					"semantics came from nowhere");
 				// AC: the installed render semantics are the authored ones.
 				require(artwork.offset.x == author->second.offset.x
 					&& artwork.offset.y == author->second.offset.y, who
 					+ "installed at render offset " + std::to_string(artwork.offset.x)
 					+ "," + std::to_string(artwork.offset.y) + " but "
-					+ entry.tileset + " authors "
+					+ pairing.location + " authors "
 					+ std::to_string(author->second.offset.x) + ","
 					+ std::to_string(author->second.offset.y));
 				require(artwork.drawnSize.x == author->second.drawnSize.x
 					&& artwork.drawnSize.y == author->second.drawnSize.y, who
 					+ "installed with drawn size "
 					+ std::to_string(artwork.drawnSize.x) + "x"
-					+ std::to_string(artwork.drawnSize.y) + " but " + entry.tileset
+					+ std::to_string(artwork.drawnSize.y) + " but " + pairing.location
 					+ " authors " + std::to_string(author->second.drawnSize.x) + "x"
 					+ std::to_string(author->second.drawnSize.y));
 				++tilesChecked;
@@ -951,7 +945,7 @@ namespace
 		auto const manifest = YAML::LoadFile(
 			context.fixture("resources/Resources.yaml").string());
 		auto const entries = manifestEntries(manifest);
-		auto const registry = atlasSetRegistry(context);
+		auto const pairings = tileset_pairing::shippedPairings(context);
 		StagedAtlasDirectory staged{ context, "pixel-authority",
 			registeredImageSets(entries) };
 
@@ -960,13 +954,13 @@ namespace
 		std::vector<std::string> checkedAtlases;
 		for (auto const& name : registeredImageSets(entries))
 		{
-			auto const entry = registry.at(name);
-			auto const authored = authoredTilesetTiles(context, entry);
-			auto const tileSize = authoredTileSize(context, entry);
+			auto const pairing = pairings.at(name);
+			auto const authored = authoredTilesetTiles(context, pairing);
+			auto const tileSize = authoredTileSize(context, pairing);
 			if (!tileSize) continue;  // A set with no grid implies no rectangle.
-			auto const set = staged.load(name);
-			auto const installed = installer.installAtlasArtwork(name, set,
-				registryFormat(entry.kind));
+			auto const installed = installThroughSlot(staged, installer, name, pairing);
+			require(installed.refusal.empty(), "Installing the shipped " + name
+				+ " atlas through its own slot was refused: " + installed.refusal);
 			for (auto const& [tile, artwork] : installed.tiles)
 			{
 				auto const author = authored.find(tile);
@@ -1129,21 +1123,22 @@ namespace
 		auto const manifest = YAML::LoadFile(
 			context.fixture("resources/Resources.yaml").string());
 		auto const entries = manifestEntries(manifest);
-		auto const registry = atlasSetRegistry(context);
+		auto const pairings = tileset_pairing::shippedPairings(context);
 
 		std::vector<std::string> atlases;
 		for (auto const& name : kViewportAtlases)
-			if (registry.count(name)) atlases.push_back(name);
-		require(atlases.size() >= 4, "The atlas-set registry names only "
-			+ std::to_string(atlases.size()) + " of the four viewport atlases; "
-			"the bundle ships four, so there is too little here to pair");
+			if (pairings.count(name)) atlases.push_back(name);
+		require(atlases.size() >= 4, "The shipped manifest pairs only "
+			+ std::to_string(atlases.size()) + " of the four viewport atlases with "
+			"a tileset resource; the bundle ships four, so there is too little "
+			"here to pair");
 
 		for (auto const& name : atlases)
 		{
-			require(entries.count(name), "The atlas-set registry names " + name
-				+ " but the shipped manifest registers no such `ImageSet`, so "
-				"nothing will ever load the tileset this entry points at");
-			auto const authored = authoredTilesetTiles(context, registry.at(name));
+			require(entries.count(name), "The manifest pairs " + name
+				+ " with a tileset but registers no such `ImageSet`, so "
+				"nothing will ever load the pixels this pairing points at");
+			auto const authored = authoredTilesetTiles(context, pairings.at(name));
 			auto const& declared = entries.at(name).regions;
 			// The example tile is read out of the vector before `require` is
 			// called, not inside its argument list: building the message
@@ -1221,7 +1216,6 @@ namespace
 		auto const manifest = YAML::LoadFile(
 			context.fixture("resources/Resources.yaml").string());
 		auto const entries = manifestEntries(manifest);
-		auto const registry = atlasSetRegistry(context);
 		StagedAtlasDirectory staged{ context, "new-quadruple", kViewportAtlases };
 		auto const slots = installViewportAtlasQuadruple(staged);
 
@@ -1276,7 +1270,7 @@ namespace
 		// authored semantics. This is the slot #1026 left unselected, so it is
 		// the one whose wiring matters most here.
 		auto const authoredObjects = authoredTilesetTiles(context,
-			registry.at("ObjectAtlas"));
+			tileset_pairing::requirePairing(context, "ObjectAtlas"));
 		std::size_t objectsReadBack{};
 		for (auto const& [tile, region] : entries.at("ObjectAtlas").regions)
 		{
@@ -1820,12 +1814,13 @@ namespace
 	std::map<std::string, std::string> uncoveredFurnitureFootprints(
 		smoke::Context const& context)
 	{
-		auto const tileset = atlasSetRegistry(context).at("FurnitureAtlas").tileset;
-		auto const root = YAML::LoadFile(context.fixture("resources/" + tileset).string());
+		auto const pairing = tileset_pairing::requirePairing(context, "FurnitureAtlas");
+		auto const root = YAML::LoadFile(
+			context.fixture(pairing.fixture()).string());
 		std::map<std::string, std::string> uncovered;
 		auto const node = root["uncovered_footprints"];
 		if (!node) return uncovered;
-		require(node.IsMap(), "`uncovered_footprints` in " + tileset
+		require(node.IsMap(), "`uncovered_footprints` in " + pairing.location
 			+ " must be a map of `<catalogue>:<piece>` to the reason this sheet "
 			"cannot carry it");
 		for (auto const& entry : node)

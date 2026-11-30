@@ -27,6 +27,7 @@
 #include "ObjectTileset.h"
 #include "Render.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "UISettings.h"
 #include "WorldDrawList.h"
 
@@ -65,12 +66,30 @@ namespace
 
 	bool near(float a, float b) { return std::abs(a - b) < 0.01f; }
 
-	std::string const kTileset = "resources/textures/agents-new.tileset.yaml";
-
 	// The Agent atlas the bundle ships. There is one family now: the `New`
 	// suffix dropped at the #1013 terminus, so the canonical name is the one
 	// every check below installs and every shipped Agent type draws from.
 	std::string const kAgentAtlas{ "AgentAtlas" };
+
+	// The authored TileSet behind a sheet is never named in this module. It
+	// comes out of the manifest's own declaration: the sheet to the
+	// `ObjectTileset` resource paired to it, to that resource's `Content`
+	// `TextFile`, to that record's `location` (#1139).
+	tileset_pairing::AtlasPairing requireObjectPairing(
+		smoke::Context const& context, std::string const& setName)
+	{
+		auto const pairing = tileset_pairing::requirePairing(context, setName);
+		require(pairing.object(), "The '" + setName + "' pairing resolves to a '"
+			+ pairing.tilesetType + "', not an `ObjectTileset`, so this sheet has "
+			"no object render semantics to draw with");
+		return pairing;
+	}
+
+	// The shipped Agent sheet's authored YAML, at the resolved path.
+	std::filesystem::path agentAuthoredFixture(smoke::Context const& context)
+	{
+		return context.fixture(requireObjectPairing(context, kAgentAtlas).fixture());
+	}
 
 	// The four appearances, in sheet order. `agent` is the generic one.
 	std::vector<std::string> const kAppearances{ "human", "android",
@@ -172,23 +191,6 @@ namespace
 		return YAML::LoadFile(context.fixture("resources/Resources.yaml").string());
 	}
 
-	// The authored atlas-set registry beside the manifest: which tileset is
-	// asked about for which atlas, and in which authored format.
-	std::map<std::string, std::string> atlasSetTilesets(
-		smoke::Context const& context)
-	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, std::string> sets;
-		for (auto const& entry : root["sets"])
-			sets[entry.first.as<std::string>()] =
-				entry.second["tileset"].as<std::string>();
-		return sets;
-	}
-
 	// The PNG's own dimensions, read from its IHDR chunk. The tileset states
 	// the sheet size; the committed file has to agree with it, because the
 	// pixel regions are cut against that size.
@@ -211,7 +213,7 @@ namespace
 
 	// Installs one Agent atlas through the one install path the render stack
 	// uses: pixel regions from the manifest's `ImageSet`, render semantics
-	// from the authored tileset the atlas-set registry names for it. Which
+	// from the authored tileset the manifest pairs with that sheet. Which
 	// sheet is installed is a parameter because the shipped-type pairing is
 	// asserted against every `-New` Agent atlas, and the old sheet is
 	// installed too to prove its Android art is still there (#1028).
@@ -222,13 +224,9 @@ namespace
 		auto const set = manifestResource(manifest, setName);
 		require(set.found && set.type == "ImageSet",
 			"The application manifest registers no " + setName + " ImageSet");
-		auto const tileset = atlasSetTilesets(context)[setName];
-		require(!tileset.empty(), "The atlas-set registry names no tileset for "
-			+ setName);
-		// The registry's paths are relative to the registry file, which sits
-		// in `resources/` beside the manifest.
+		auto const pairing = requireObjectPairing(context, setName);
 		auto const authored = AuthoredObjectTileset::load(
-			context.fixture("resources/" + tileset));
+			context.fixture(pairing.fixture()));
 		ObjectTileset installed;
 		installed.width = authored.width;
 		installed.height = authored.height;
@@ -407,7 +405,8 @@ namespace
 	void twentyTilesAreRegistered(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(agentAuthoredFixture(context));
+		auto const tilesetLocation = requireObjectPairing(context, kAgentAtlas).location;
 		require(authored.sprites.size() == kAppearances.size() * kPoses.size(),
 			"AgentAtlas authors " + std::to_string(authored.sprites.size())
 			+ " tiles; four appearances x five Poses is twenty");
@@ -462,10 +461,16 @@ namespace
 				"Generated ImageSet entry for '" + name
 				+ "' drifted from the authored tileset's grid");
 		}
-		// The registry names this tileset for this atlas, as object tiles.
-		require(atlasSetTilesets(context)["AgentAtlas"]
-			== "textures/agents-new.tileset.yaml",
-			"The atlas-set registry names no object tileset for AgentAtlas");
+		// The manifest pairs this sheet with an `ObjectTileset` resource, and
+		// that resource's `Content` `TextFile` is the authored file the
+		// generator wrote (#1139).
+		auto const pairing = requireObjectPairing(context, kAgentAtlas);
+		require(pairing.tilesetType == pf::render::kObjectTilesetType,
+			"The manifest does not pair " + kAgentAtlas + " with an "
+			"`ObjectTileset`");
+		require(pairing.location == "textures/agents-new.tileset.yaml",
+			"The manifest pairs " + kAgentAtlas + " with the authored TileSet at '"
+			+ pairing.location + "', not the version 2 set the generator writes");
 	}
 
 	// ------------------------------------------------------------------
@@ -543,7 +548,7 @@ namespace
 	void overWidePoseTilesResolveAcrossAdjacentCells(smoke::Context const& context)
 	{
 		using smoke::require;
-		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(agentAuthoredFixture(context));
 
 		// Each over-wide tile starts inside its own authored cell and ends
 		// inside the neighbour's, which is the whole content of "may span
@@ -727,19 +732,21 @@ namespace
 		return {};
 	}
 
-	// The Agent atlases a shipped Agent type is paired against, read from
-	// the atlas-set registry rather than hardcoded so the pairing fails
-	// loudly the day the registry stops naming one. Since the #1013 terminus
-	// dropped the `New` suffix there is exactly one: `AgentAtlas`. A themed
-	// sheet a World points its Agent slot at is that World's own choice and
-	// is not what the shipped types are checked against.
+	// The Agent atlases a shipped Agent type is paired against, read out of
+	// the manifest's own pairings rather than hardcoded, so the pairing
+	// fails loudly the day the manifest stops declaring one. Since the
+	// #1013 terminus dropped the `New` suffix there is exactly one:
+	// `AgentAtlas`. A themed sheet a World points its Agent slot at is that
+	// World's own choice and is not what the shipped types are checked against.
 	std::vector<std::string> shippedAgentAtlases(smoke::Context const& context)
 	{
+		auto const pairings = tileset_pairing::shippedPairings(context);
 		std::vector<std::string> names;
-		for (auto const& [name, tileset] : atlasSetTilesets(context))
-			if (name == "AgentAtlas") names.push_back(name);
-		require(!names.empty(), "The atlas-set registry names no AgentAtlas, so "
-			"the shipped Agent types have nothing to be paired against");
+		for (auto const& name : tileset_pairing::pairedAtlases(pairings))
+			if (name == kAgentAtlas) names.push_back(name);
+		require(!names.empty(), "The shipped manifest declares no `ObjectTileset` "
+			"paired to " + kAgentAtlas + ", so the shipped Agent types have "
+			"nothing to be paired against");
 		return names;
 	}
 
@@ -749,11 +756,13 @@ namespace
 	std::map<std::string, std::string> reservedAppearances(
 		smoke::Context const& context)
 	{
-		auto const root = YAML::LoadFile(context.fixture(kTileset).string());
+		auto const pairing = requireObjectPairing(context, kAgentAtlas);
+		auto const root = YAML::LoadFile(
+			context.fixture(pairing.fixture()).string());
 		std::map<std::string, std::string> reserved;
 		auto const node = root["reserved_appearances"];
 		if (!node) return reserved;
-		require(node.IsMap(), "`reserved_appearances` in " + kTileset
+		require(node.IsMap(), "`reserved_appearances` in " + pairing.location
 			+ " must be a map of appearance to the reason the row is held back");
 		for (auto const& entry : node)
 		{
@@ -888,7 +897,8 @@ namespace
 	// from #1018 to #1028.
 	void everyAppearanceRowIsWornOrReserved(smoke::Context const& context)
 	{
-		auto const authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		auto const authored = AuthoredObjectTileset::load(agentAuthoredFixture(context));
+		auto const tilesetRowLocation = requireObjectPairing(context, kAgentAtlas).location;
 		auto const worn = appearancesWornByShippedTypes(context);
 		auto const reserved = reservedAppearances(context);
 
@@ -896,7 +906,8 @@ namespace
 		for (auto const& [name, artwork] : authored.sprites)
 		{
 			auto const appearance = appearanceOf(name);
-			require(!appearance.empty(), "'" + name + "' is authored in " + kTileset
+			require(!appearance.empty(), "'" + name + "' is authored in "
+				+ tilesetRowLocation
 				+ " under a name carrying no `-<Pose>` suffix, so the pairing cannot "
 				"read which appearance row it belongs to");
 			rows.insert(appearance);
@@ -907,7 +918,7 @@ namespace
 				+ "' is an appearance row " + kAgentAtlas + " authors that no "
 				"shipped Agent type names, so it is orphaned artwork. Give a shipped "
 				"Agent type this appearance, or reserve it under "
-				"`reserved_appearances` in " + kTileset + " with the reason it is "
+				"`reserved_appearances` in " + tilesetRowLocation + " with the reason it is "
 				"held back.");
 
 		// A reservation for a row the sheet no longer authors is a stale

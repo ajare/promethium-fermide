@@ -32,6 +32,7 @@
 #include "ObjectTileset.h"
 #include "Render.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "UISettings.h"
 #include "WorldDrawList.h"
 
@@ -216,46 +217,14 @@ namespace
 		return YAML::LoadFile(context.fixture("resources/Resources.yaml").string());
 	}
 
-	// One entry of the authored atlas-set registry: the tileset behind an
-	// atlas and the authored format it is written in.
-	struct AtlasSetEntry
-	{
-		std::string kind;
-		std::string tileset;
-	};
-
-	std::map<std::string, AtlasSetEntry> atlasSetRegistry(
-		smoke::Context const& context)
-	{
-		auto const path = context.fixture("resources/atlas-sets.yaml");
-		auto const root = YAML::LoadFile(path.string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, AtlasSetEntry> sets;
-		for (auto const& entry : root["sets"])
-		{
-			auto const value = entry.second;
-			require(value.IsMap(), "The registry entry for "
-				+ entry.first.as<std::string>()
-				+ " is not a map of `kind` and `tileset`");
-			sets[entry.first.as<std::string>()] = AtlasSetEntry{
-				value["kind"].as<std::string>(),
-				value["tileset"].as<std::string>() };
-		}
-		return sets;
-	}
-
-	// The tileset file the registry names for one atlas, as a
-	// repository-relative fixture path.
+	// The authored TileSet file behind one atlas, as a repository-relative
+	// fixture path, walked out of the manifest: the sheet to the tileset
+	// resource paired to it, to that resource's `Content` `TextFile`, to
+	// that record's `location` (#1139).
 	std::string authoredTilesetFor(smoke::Context const& context,
 		std::string const& atlas)
 	{
-		auto const sets = atlasSetRegistry(context);
-		auto const found = sets.find(atlas);
-		require(found != sets.end(),
-			"resources/atlas-sets.yaml names no tileset for " + atlas);
-		return "resources/" + found->second.tileset;
+		return tileset_pairing::requirePairing(context, atlas).fixture().string();
 	}
 
 	// The new Objects atlas as the application holds it: the authored
@@ -281,10 +250,15 @@ namespace
 		auto const set = manifestResource(manifest, "ObjectAtlas");
 		require(set.found && set.type == "ImageSet",
 			"The application manifest registers no ObjectAtlas ImageSet");
-		require(atlasSetRegistry(context).at("ObjectAtlas").tileset
-			== "textures/objects-new.tileset.yaml",
-			"The atlas-set registry does not name objects-new.tileset.yaml for "
-			"ObjectAtlas");
+		// The pairing walked out of the manifest rather than read from a
+		// second statement of the same fact (#1139).
+		auto const pairing = tileset_pairing::requirePairing(context, "ObjectAtlas");
+		require(pairing.object(), "The ObjectAtlas pairing resolves to a '"
+			+ pairing.tilesetType + "', not an `ObjectTileset`, so this sheet has "
+			"no object render semantics to draw with");
+		require(pairing.location == "textures/objects-new.tileset.yaml",
+			"The manifest pairs ObjectAtlas with the authored TileSet at '"
+			+ pairing.location + "', not the version 2 set the generator writes");
 		auto const image = manifestResource(manifest, set.imageReference);
 		require(image.found && image.type == "Image",
 			"ObjectAtlas's paired Image resource is missing");

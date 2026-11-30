@@ -22,7 +22,7 @@
 // stable CPU seam ADR 0010 names. The atlas is installed the way the
 // render stack installs it - pixel regions from the `ImageSet` the
 // application manifest declares, render semantics from the authored
-// tileset the atlas-set registry names for it - so these checks exercise
+// tileset the manifest pairs that sheet with - so these checks exercise
 // the same pairing the application does.
 //
 // Screen space is top-left origin and the World is drawn with y growing up,
@@ -36,6 +36,7 @@
 #include "ObjectTileset.h"
 #include "Render.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "UISettings.h"
 #include "WorldDrawList.h"
 
@@ -248,23 +249,6 @@ namespace
 		return YAML::LoadFile(context.fixture("resources/Resources.yaml").string());
 	}
 
-	// The authored atlas-set registry beside the manifest: which tileset is
-	// asked about for which atlas.
-	std::map<std::string, std::string> atlasSetTilesets(
-		smoke::Context const& context)
-	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to authored "
-			"tileset");
-		std::map<std::string, std::string> sets;
-		for (auto const& entry : root["sets"])
-			sets[entry.first.as<std::string>()] =
-				entry.second["tileset"].as<std::string>();
-		return sets;
-	}
-
 	// The PNG's own dimensions, read from its IHDR chunk. The pixel regions
 	// are cut against this size, so the committed file has to agree with
 	// what the tileset states.
@@ -285,7 +269,10 @@ namespace
 		return { int(be(16)), int(be(20)) };
 	}
 
-	std::string const kTileset = "resources/textures/objects-new.tileset.yaml";
+	// The sheet these checks draw from. Which authored TileSet carries its
+	// render semantics is not stated here: the manifest says it, and
+	// `loadNewObjectsAtlas` walks that pairing below (#1139).
+	std::string const kAtlas = "ObjectAtlas";
 
 	// The new Objects atlas as the application holds it: the authored
 	// tileset, the manifest's paired Image, and the pixel regions the
@@ -295,6 +282,9 @@ namespace
 		AuthoredObjectTileset authored;
 		AtlasPixelRegions regions;
 		int width{}, height{};
+		// The manifest-resolved pairing, so a message can name the tileset
+		// resource and the file behind it rather than a hardcoded path.
+		tileset_pairing::AtlasPairing pairing;
 	};
 
 	// The pixels the authored grid implies for a tile (#1128): the sheet's
@@ -307,25 +297,34 @@ namespace
 	NewObjectsAtlas loadNewObjectsAtlas(smoke::Context const& context)
 	{
 		auto const manifest = bundledManifest(context);
-		auto const set = manifestResource(manifest, "ObjectAtlas");
+		auto const set = manifestResource(manifest, kAtlas);
 		require(set.found && set.type == "ImageSet",
 			"The application manifest registers no ObjectAtlas ImageSet");
-		require(atlasSetTilesets(context)["ObjectAtlas"]
-			== "textures/objects-new.tileset.yaml",
-			"The atlas-set registry does not name objects-new.tileset.yaml for "
-			"ObjectAtlas");
+		// The pairing walked out of the manifest rather than read off a
+		// second registry: `ObjectAtlas` to the `ObjectTileset` resource
+		// paired to it, to that resource's `Content` `TextFile`, to that
+		// record's `location` (#1139).
+		auto const pairing = tileset_pairing::requirePairing(context, kAtlas);
+		require(pairing.object(), "The '" + kAtlas + "' pairing resolves to a '"
+			+ pairing.tilesetType + "', not an `ObjectTileset`, so this sheet has "
+			"no object render semantics to draw with");
 		auto const image = manifestResource(manifest, set.imageReference);
 		require(image.found && image.type == "Image",
 			"ObjectAtlas's paired Image resource is missing");
 
 		NewObjectsAtlas atlas;
-		atlas.authored = AuthoredObjectTileset::load(context.fixture(kTileset));
+		atlas.pairing = pairing;
+		// Read through the path-taking loader, so the semantics asserted
+		// below come from a fresh parse of the file on disk and not from the
+		// tileset object the install itself paired against (#1139).
+		atlas.authored = tileset_pairing::loadAuthoredObject(context, pairing);
 		atlas.regions = set.regions;
 		atlas.width = atlas.authored.width;
 		atlas.height = atlas.authored.height;
 		auto const sheet = pngSize(context.fixture("resources/" + image.location));
 		require(sheet.first == atlas.width && sheet.second == atlas.height,
-			"The committed objects-new.png is " + std::to_string(sheet.first) + "x"
+			"The committed " + pairing.location + " sheet is "
+			+ std::to_string(sheet.first) + "x"
 			+ std::to_string(sheet.second) + ", the tileset states "
 			+ std::to_string(atlas.width) + "x" + std::to_string(atlas.height));
 		return atlas;

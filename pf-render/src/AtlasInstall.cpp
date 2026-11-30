@@ -768,7 +768,7 @@ namespace pf::render
 		// refusals it makes are both about the sheet: it is the sheet that
 		// declares a region the tileset never authored, and the sheet whose
 		// image a region escapes. The slot name is what the caller prefixes.
-		auto const installed = installAtlasTiles(authored.tiles, regions, width,
+		auto installed = installAtlasTiles(authored.tiles, regions, width,
 			height, sheet->getQualifiedName());
 		SectorTileset tiles;
 		tiles.width = width;
@@ -796,6 +796,15 @@ namespace pf::render
 				tiles.overlays.emplace(name, artwork.region);
 			else tiles.surfaces.emplace(name, artwork.region);
 		}
+		// The full pairing travels with the routed regions. The three maps
+		// above keep only the rectangle, because that is all the draw path
+		// asks for; the render offset and drawn size each tile was paired
+		// with are carried here under the name the manifest declares - a
+		// boundary keeps its `boundary-` prefix, which is the name the
+		// pairing was made against - so a caller on the far side of the
+		// install can ask what the install actually paired, rather than
+		// only what it drew (#1139).
+		tiles.tiles = std::move(installed);
 		return tiles;
 	}
 

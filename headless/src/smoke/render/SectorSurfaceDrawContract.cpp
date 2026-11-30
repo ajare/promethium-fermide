@@ -49,6 +49,7 @@
 #include "SectorDrawSheet.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
+#include "TilesetPairingForTest.h"
 #include "UISettings.h"
 #include "WorldDrawList.h"
 #include "WorldToScreen.h"
@@ -80,7 +81,10 @@ namespace
 
 	bool near(float a, float b) { return std::abs(a - b) < 0.01f; }
 
-	std::string const kTileset = "resources/textures/sectors-new.tileset.yaml";
+	// The sheet this contract draws from. Which authored TileSet carries its
+	// render semantics is not stated here: the manifest says it, and
+	// `installNewSectorAtlas` reads that out below (#1139).
+	std::string const kAtlas = "SectorAtlas";
 
 	// The colour every check here draws its pass with. It reaches the
 	// wireframe outline and the fill emitted when no atlas is installed.
@@ -99,11 +103,9 @@ namespace
 	// The atlas, installed the way the render stack installs it.
 	// ------------------------------------------------------------------
 
-	// The pixel regions one `ImageSet` entry declares, and the authored
-	// tileset that carries the render semantics for the same names. Read
-	// straight from the committed application manifest and the atlas-set
-	// registry, so the regions asserted below are the ones the game draws
-	// from and not a copy that can drift.
+	// The pixel regions one `ImageSet` entry declares. Read straight from
+	// the committed application manifest, so the regions asserted below are
+	// the ones the game draws from and not a copy that can drift.
 	std::map<std::string, AtlasPixelRegion> imageSetRegions(
 		smoke::Context const& context, std::string const& setName)
 	{
@@ -133,37 +135,28 @@ namespace
 			"The application manifest registers no " + setName + " resource");
 	}
 
-	std::string registryTileset(smoke::Context const& context,
-		std::string const& setName)
-	{
-		auto const root = YAML::LoadFile(
-			context.fixture("resources/atlas-sets.yaml").string());
-		require(root.IsMap() && root["sets"].IsMap(),
-			"resources/atlas-sets.yaml has no `sets` map of atlas name to "
-			"authored tileset");
-		auto const found = root["sets"][setName];
-		require(bool(found) && found["tileset"],
-			"The atlas-set registry names no tileset for " + setName);
-		return found["tileset"].as<std::string>();
-	}
-
 	SectorTileset installNewSectorAtlas(smoke::Context const& context)
 	{
-		require(registryTileset(context, "SectorAtlas")
-			== "textures/sectors-new.tileset.yaml",
-			"The atlas-set registry does not name sectors-new.tileset.yaml for "
-			"SectorAtlas");
-		auto const authored = AuthoredSectorTileset::load(context.fixture(kTileset));
-		require(authored.family == SectorTilesetFamily::New,
-			"sectors-new.tileset.yaml did not load as the New family its version 2 "
-			"format declares");
+		// The pairing walked out of the manifest - `SectorAtlas` to its
+		// `SectorTileset` resource, to that resource's `Content` `TextFile`,
+		// to that record's `location` - and the authored YAML then read off
+		// disk by that location through the path-taking loader, which is a
+		// fresh parse of the bytes rather than the object the install paired
+		// against (#1139).
+		auto const pairing = tileset_pairing::requirePairing(context, kAtlas);
+		require(pairing.sector(), "The '" + kAtlas + "' pairing resolves to a '"
+			+ pairing.tilesetType + "', not a `SectorTileset`, so this contract's "
+			"sheet has no sector render semantics to draw with");
+		auto const authored = tileset_pairing::loadAuthoredSector(context, pairing);
+		require(authored.family == SectorTilesetFamily::New, pairing.location
+			+ " did not load as the New family its version 2 format declares");
 		SectorTileset installed;
 		installed.width = authored.width;
 		installed.height = authored.height;
 		installed.family = authored.family;
 		installed.tiles = installAtlasTiles(authored.tiles,
-			imageSetRegions(context, "SectorAtlas"), authored.width,
-			authored.height, "SectorAtlas");
+			imageSetRegions(context, kAtlas), authored.width,
+			authored.height, kAtlas);
 		for (auto const& [name, artwork] : installed.tiles)
 		{
 			// Routed the way the application's own install routes it: a
