@@ -49,6 +49,7 @@
 #include "AccessPanelEditor.h"
 #include "EditorDocument.h"
 #include "SectorFloorDepthPanel.h"
+#include "ArtworkSlots.h"
 #include "PreviewControls.h"
 
 #if defined(_WIN32)
@@ -9024,14 +9025,20 @@ void renderSectorTypeFloorDepthPanel(editor::DocumentPtr const& document)
 namespace
 {
 	// Every artwork slot reports its selection the same way: the renderer's own
-	// diagnostic for the set the World chose, prefixed with the slot it belongs
-	// to. An empty diagnostic means the selection was accepted, and that is the
-	// only case the Artwork section stays quiet about - a refused set, including
-	// "there is no render stack", always says why (#1034).
-	void renderAtlasSelectionReport(char const* slot, std::string const& diagnostic)
+	// diagnostic for the tileset the World chose, prefixed with the slot it
+	// belongs to. An empty diagnostic means the selection was accepted, and that
+	// is the only case the Artwork section stays quiet about - a refused set,
+	// including "there is no render stack", always says why (#1034).
+	//
+	// The sentence is the slot model's rather than one written here, so the line
+	// under a combo names the slot exactly the way the combo's own label does
+	// (#1138).
+	void renderAtlasSelectionReport(editor::ArtworkSlot slot,
+		std::string const& diagnostic)
 	{
 		if (diagnostic.empty()) return;
-		ImGui::TextWrapped("%s ImageSet unavailable: %s", slot, diagnostic.c_str());
+		ImGui::TextWrapped("%s",
+			editor::artworkSlotUnavailableText(slot, diagnostic).c_str());
 	}
 }
 
@@ -9084,14 +9091,24 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 		// picks a single atlas family and every slot is chosen against it, so
 		// the combos and their diagnostics read together (#1022, #1023, #1034).
 		//
+		// Each combo lists only the tileset type that fits its slot: the Sector
+		// slot lists `SectorTileset` resources and the Objects, Furniture and
+		// Agent slots list `ObjectTileset` resources (#1138). The wrong shape is
+		// not in the list to click, so an author cannot point the Sector slot at
+		// an object sheet - and the install still refuses one that arrives by
+		// manifest or by code, which is the half that stays (#1134).
+		//
 		// The Sector selection answers "what does this World's Sector look
 		// like" on its own, with no exception to explain underneath it: no
 		// Layer carries a sheet of its own, so every Layer draws what this
 		// combo chooses (#1120).
 		auto const& sectorSelected = world->sectorImageSetResourceName();
-		if (ImGui::BeginCombo("Sector ImageSet", sectorSelected.c_str()))
+		if (ImGui::BeginCombo(
+			editor::artworkSlotLabel(editor::ArtworkSlot::Sector).c_str(),
+			sectorSelected.c_str()))
 		{
-			for (auto const& name : applicationResourceNames("ImageSet"))
+			for (auto const& name : applicationResourceNames(
+				editor::artworkSlotResourceType(editor::ArtworkSlot::Sector)))
 				if (ImGui::Selectable(name.c_str(), name == sectorSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
@@ -9101,16 +9118,19 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 			ImGui::EndCombo();
 		}
 		auto const sectorDiagnostic = selectWorldSectorImageSet(sectorSelected);
-		renderAtlasSelectionReport("Sector", sectorDiagnostic);
+		renderAtlasSelectionReport(editor::ArtworkSlot::Sector, sectorDiagnostic);
 
 		// Choosing here is what the World persists, and the render stack refuses
 		// a set that cannot carry the object geometry - the diagnostic below
 		// names the tile and both the declared and the expected extent, so the
 		// choice is actionable rather than just wrong.
 		auto const& objectsSelected = world->objectImageSetResourceName();
-		if (ImGui::BeginCombo("Objects ImageSet", objectsSelected.c_str()))
+		if (ImGui::BeginCombo(
+			editor::artworkSlotLabel(editor::ArtworkSlot::Objects).c_str(),
+			objectsSelected.c_str()))
 		{
-			for (auto const& name : applicationResourceNames("ImageSet"))
+			for (auto const& name : applicationResourceNames(
+				editor::artworkSlotResourceType(editor::ArtworkSlot::Objects)))
 				if (ImGui::Selectable(name.c_str(), name == objectsSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
@@ -9120,12 +9140,15 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 			ImGui::EndCombo();
 		}
 		auto const objectsDiagnostic = selectWorldObjectImageSet(objectsSelected);
-		renderAtlasSelectionReport("Objects", objectsDiagnostic);
+		renderAtlasSelectionReport(editor::ArtworkSlot::Objects, objectsDiagnostic);
 
 		auto const& furnitureSelected = world->furnitureImageSetResourceName();
-		if (ImGui::BeginCombo("Furniture ImageSet", furnitureSelected.c_str()))
+		if (ImGui::BeginCombo(
+			editor::artworkSlotLabel(editor::ArtworkSlot::Furniture).c_str(),
+			furnitureSelected.c_str()))
 		{
-			for (auto const& name : applicationResourceNames("ImageSet"))
+			for (auto const& name : applicationResourceNames(
+				editor::artworkSlotResourceType(editor::ArtworkSlot::Furniture)))
 				if (ImGui::Selectable(name.c_str(), name == furnitureSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
@@ -9135,17 +9158,24 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 			ImGui::EndCombo();
 		}
 		auto const furnitureDiagnostic = selectWorldFurnitureImageSet(furnitureSelected);
-		if (!furnitureDiagnostic.empty()) renderAtlasSelectionReport("Furniture", furnitureDiagnostic);
+		if (!furnitureDiagnostic.empty())
+			renderAtlasSelectionReport(editor::ArtworkSlot::Furniture, furnitureDiagnostic);
 		else if (auto catalogue = world->furnitureCatalogue())
 			for (auto const& [key, definition] : catalogue->definitions())
 				for (auto const& tile : definition.tiles)
 					if (!furnitureSpriteSize(tile.image.c_str()))
-						ImGui::TextWrapped("Furniture ImageSet lacks %s; rendering in magenta.", tile.image.c_str());
+						ImGui::TextWrapped("%s lacks %s; rendering in magenta.",
+							editor::artworkSlotLabel(
+								editor::ArtworkSlot::Furniture).c_str(),
+							tile.image.c_str());
 
 		auto const& agentSelected = world->agentImageSetResourceName();
-		if (ImGui::BeginCombo("Agent ImageSet", agentSelected.c_str()))
+		if (ImGui::BeginCombo(
+			editor::artworkSlotLabel(editor::ArtworkSlot::Agent).c_str(),
+			agentSelected.c_str()))
 		{
-			for (auto const& name : applicationResourceNames("ImageSet"))
+			for (auto const& name : applicationResourceNames(
+				editor::artworkSlotResourceType(editor::ArtworkSlot::Agent)))
 				if (ImGui::Selectable(name.c_str(), name == agentSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
@@ -9157,16 +9187,19 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 		auto const agentDiagnostic = selectWorldAgentImageSet(agentSelected);
 		auto const previewBaseline = world->registeredAgentTypeBaseline(gAgentTypeDraft.typeId,
 			gAgentTypeDraft.resourceName).value_or(core::bundledHumanBaseline());
-		if (!agentDiagnostic.empty()) renderAtlasSelectionReport("Agent", agentDiagnostic);
+		auto const agentLabel = editor::artworkSlotLabel(editor::ArtworkSlot::Agent);
+		if (!agentDiagnostic.empty()) renderAtlasSelectionReport(editor::ArtworkSlot::Agent, agentDiagnostic);
 		else if (!agentSpriteSize(previewBaseline.poses.at(core::Pose::Standing).imageTile.c_str()))
-			ImGui::TextWrapped("Agent ImageSet lacks Standing artwork for the placement type; rendering previews in magenta.");
+			ImGui::TextWrapped("%s lacks Standing artwork for the placement type; rendering previews in magenta.",
+				agentLabel.c_str());
 		else for (auto const& snapshot : previewSnapshotViewForRender(world.get()).agents)
 		{
 			auto agent = document->authoring().world().lookupAgent(snapshot.id).entity;
 			if (agent && (!agentSpriteSize(agent->getPoseImageTile().c_str())
 				|| !agentSpriteSize(agent->getPhysicalBaseline().poses.at(core::Pose::Standing).imageTile.c_str())))
 			{
-				ImGui::TextWrapped("Agent ImageSet lacks required pose artwork for %s; rendering physical bounds in magenta.", snapshot.name.c_str());
+				ImGui::TextWrapped("%s lacks required pose artwork for %s; rendering physical bounds in magenta.",
+					agentLabel.c_str(), snapshot.name.c_str());
 				break;
 			}
 		}

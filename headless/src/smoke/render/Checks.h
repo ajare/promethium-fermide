@@ -49,6 +49,10 @@ namespace render_smoke
 	// reading one shared `TextFile`, and each viewport slot switches
 	// between its default atlas and a themed one (#1135, spec #1129).
 	void registerCustomThemeTilesets(std::vector<smoke::Check>& checks);
+	// Whether every option each Artwork panel slot lists installs into that
+	// slot, including the Objects slot's contract refusal of a right-type
+	// sheet with the wrong geometry (#1138).
+	void registerArtworkSlotSwitching(std::vector<smoke::Check>& checks);
 	// The dependency-driven refresh walk: a reusable primitive that
 	// refreshes a resource and everything its declared dependency list
 	// reaches, deepest first, deduplicated by resource identity

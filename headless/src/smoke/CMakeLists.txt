@@ -588,6 +588,7 @@ pf_add_smoke_module(pf-smoke-render
         render/SectorTilesetResource.cpp
         render/ObjectTilesetResource.cpp
         render/CustomThemeTilesets.cpp
+        render/ArtworkSlotSwitching.cpp
         render/DependencyRefresh.cpp
         render/SectorSurfaceDrawContract.cpp
         render/SectorSurfacePerCellResolution.cpp
@@ -703,6 +704,7 @@ pf_add_smoke_module(pf-smoke-editor
         editor/SurfacePaintDrag.cpp
         editor/History.cpp
         editor/WorldArtworkPanel.cpp
+        editor/ArtworkSlotChoices.cpp
         editor/SectorFloorDepthPanel.cpp
     LIBRARIES pf-agent-editing pf-agent-resources pf-headless-render-support
     LABELS editor

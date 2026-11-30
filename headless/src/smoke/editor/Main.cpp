@@ -67,6 +67,7 @@ int main(int argc, char** argv)
 	editor_smoke::registerSurfacePaint(checks);
 	editor_smoke::registerSurfacePaintDrag(checks);
 	editor_smoke::registerWorldArtworkPanel(checks);
+	editor_smoke::registerArtworkSlotChoices(checks);
 	editor_smoke::registerSectorFloorDepthPanel(checks);
 	editor_smoke::registerHistory(checks);
 	editor_smoke::registerIsolation(checks);

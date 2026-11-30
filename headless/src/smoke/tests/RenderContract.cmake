@@ -130,6 +130,10 @@ set(names
     customThemeTilesets/theVersionOneTilesetsKeepTheirMeaningUnderTheNewTypes
     customThemeTilesets/bothCustomThemeAtlasesDrawWhenSelected
     customThemeTilesets/aViewportSlotSwitchesBetweenADefaultAtlasAndAThemedAtlas
+    artworkSlots/theTypeFilterEachSlotUsesResolvesToTilesetsAndNotToSheets
+    artworkSlots/everySectorTilesetTheSectorSlotListsSwitchesTheSectorSlot
+    artworkSlots/everyObjectTilesetTheAgentAndFurnitureSlotsListSwitchesBothSlots
+    artworkSlots/theObjectsSlotAcceptsTheSetThatCarriesItsContractAndRefusesTheRest
     dependencyRefresh/refreshingATilesetRefreshesItsWholeChainDeepestFirst
     dependencyRefresh/theWalkFollowsTheDeclaredListAndNotAKindOrder
     dependencyRefresh/aDependencyTwoPathsReachIsRefreshedOnce

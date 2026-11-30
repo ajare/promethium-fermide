@@ -284,6 +284,11 @@ set(editor_names
     surfacePaintDrag/resolvingARunChangesNothing
     world-artwork/newDefaultsShowOnAFreshWorld
     world-artwork/repointedAtlasMovesItsOwnSlotOnly
+    world-artwork/everySlotLabelNamesATilesetAndNotAnImageSet
+    world-artwork/eachSlotIsBoundToOneTilesetTypeAndNeverASheet
+    world-artwork/eachSlotListsOnlyTheTilesetTypeThatFits
+    world-artwork/theCurrentSelectionIsOneOfTheOptionsItsSlotLists
+    world-artwork/thePanelBuildsEveryArtworkComboFromTheSlotModel
     floorDepthPanel/followWordingCoversEverySectorType
     floorDepthPanel/theResolverAgreesWithWhatTheWorldResolves
     floorDepthPanel/theTableSplitsLocationIntoRoomAndCorridorRows
