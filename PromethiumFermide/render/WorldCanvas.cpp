@@ -217,19 +217,19 @@ std::array<WorldAtlasSlot, 4> const& worldAtlasSlots()
 	static std::array<WorldAtlasSlot, 4> const slots{{
 		{"Sector",
 			[](core::World const& world) -> std::string const&
-			{ return world.sectorImageSetResourceName(); },
+			{ return world.sectorTilesetResourceName(); },
 			&selectWorldSectorImageSet},
 		{"Objects",
 			[](core::World const& world) -> std::string const&
-			{ return world.objectImageSetResourceName(); },
+			{ return world.objectTilesetResourceName(); },
 			&selectWorldObjectImageSet},
 		{"Agent",
 			[](core::World const& world) -> std::string const&
-			{ return world.agentImageSetResourceName(); },
+			{ return world.agentTilesetResourceName(); },
 			&selectWorldAgentImageSet},
 		{"Furniture",
 			[](core::World const& world) -> std::string const&
-			{ return world.furnitureImageSetResourceName(); },
+			{ return world.furnitureTilesetResourceName(); },
 			&selectWorldFurnitureImageSet},
 	}};
 	return slots;

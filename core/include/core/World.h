@@ -870,7 +870,7 @@ namespace core
 		std::shared_ptr<const FurnitureCatalogue> mFurnitureCatalogue;
 		// The catalogue is an application Resource (ADR 0010) resolved by name.
 		std::string mFurnitureCatalogueResourceName;
-		// The four viewport atlases this World draws from (#1022). Each is an
+		// The four viewport tilesets this World draws from (#1022). Each is an
 		// application Resource name the renderer resolves. A newly created World
 		// defaults to the four canonical sets, and so does a document that names
 		// none: since the #1013 terminus dropped the `New` suffix, the canonical
@@ -878,16 +878,17 @@ namespace core
 		// written before the selections existed reads with the artwork it read
 		// then under the name it read then.
 		//
-		// All four name a tileset resource now, not a pixel sheet. The Sector
-		// slot was moved first (#1133) and the other three follow it (#1134):
-		// each names the tileset that says what its tiles mean, and that tileset
+		// All four name a tileset resource, not a pixel sheet. The Sector slot
+		// moved first (#1133) and the other three followed it (#1134): each
+		// names the tileset that says what its tiles mean, and that tileset
 		// names the sheet its tiles are cut from as its own `ImageSet`
-		// dependency. The persisted keys still say `ImageSet` - renaming them
-		// is #1142 - so the field names lag what they hold by one step.
-		std::string mSectorImageSetResourceName{ "SectorAtlasTiles" };
-		std::string mObjectImageSetResourceName{ "ObjectAtlasTiles" };
-		std::string mAgentImageSetResourceName{ "AgentAtlasTiles" };
-		std::string mFurnitureImageSetResourceName{ "FurnitureAtlasTiles" };
+		// dependency. Schema 77 renamed the members, the accessors and the
+		// persisted keys to say the same thing (#1142); nothing here lags what
+		// it holds.
+		std::string mSectorTilesetResourceName{ "SectorAtlasTiles" };
+		std::string mObjectTilesetResourceName{ "ObjectAtlasTiles" };
+		std::string mAgentTilesetResourceName{ "AgentAtlasTiles" };
+		std::string mFurnitureTilesetResourceName{ "FurnitureAtlasTiles" };
 		std::vector<FurnitureInstance> mFurniture;
 		uint64_t mNextFurnitureId{ 1 };
 		struct MovementGoal
@@ -3998,32 +3999,32 @@ namespace core
 			std::shared_ptr<const FurnitureCatalogue> catalogue);
 		auto const& furnitureCatalogue() const { return mFurnitureCatalogue; }
 		std::string const& furnitureCatalogueResourceName() const { return mFurnitureCatalogueResourceName; }
-		std::string const& sectorImageSetResourceName() const { return mSectorImageSetResourceName; }
-		void setSectorImageSetResourceName(std::string name)
+		std::string const& sectorTilesetResourceName() const { return mSectorTilesetResourceName; }
+		void setSectorTilesetResourceName(std::string name)
 		{
-			if (name == mSectorImageSetResourceName) return;
-			mSectorImageSetResourceName = std::move(name);
+			if (name == mSectorTilesetResourceName) return;
+			mSectorTilesetResourceName = std::move(name);
 			modify();
 		}
-		std::string const& objectImageSetResourceName() const { return mObjectImageSetResourceName; }
-		void setObjectImageSetResourceName(std::string name)
+		std::string const& objectTilesetResourceName() const { return mObjectTilesetResourceName; }
+		void setObjectTilesetResourceName(std::string name)
 		{
-			if (name == mObjectImageSetResourceName) return;
-			mObjectImageSetResourceName = std::move(name);
+			if (name == mObjectTilesetResourceName) return;
+			mObjectTilesetResourceName = std::move(name);
 			modify();
 		}
-		std::string const& agentImageSetResourceName() const { return mAgentImageSetResourceName; }
-		void setAgentImageSetResourceName(std::string name)
+		std::string const& agentTilesetResourceName() const { return mAgentTilesetResourceName; }
+		void setAgentTilesetResourceName(std::string name)
 		{
-			if (name == mAgentImageSetResourceName) return;
-			mAgentImageSetResourceName = std::move(name);
+			if (name == mAgentTilesetResourceName) return;
+			mAgentTilesetResourceName = std::move(name);
 			modify();
 		}
-		std::string const& furnitureImageSetResourceName() const { return mFurnitureImageSetResourceName; }
-		void setFurnitureImageSetResourceName(std::string name)
+		std::string const& furnitureTilesetResourceName() const { return mFurnitureTilesetResourceName; }
+		void setFurnitureTilesetResourceName(std::string name)
 		{
-			if (name == mFurnitureImageSetResourceName) return;
-			mFurnitureImageSetResourceName = std::move(name);
+			if (name == mFurnitureTilesetResourceName) return;
+			mFurnitureTilesetResourceName = std::move(name);
 			modify();
 		}
 		auto const& furniture() const { return mFurniture; }

@@ -75,7 +75,7 @@ void registerGameAuthoringPersistence(std::vector<smoke::Check>& checks)
 			// here would come back suffixed and this check would be asserting
 			// the migration rather than the round trip it is about. The
 			// migration has its own checks in the persistence suite.
-			authoring.setAgentImageSetResourceName("AgentAtlasTiles");
+			authoring.setAgentTilesetResourceName("AgentAtlasTiles");
 
 			auto const document = fixture.directory / "authored.world.yaml";
 			authoring.saveTo(document.string());
@@ -95,7 +95,7 @@ void registerGameAuthoringPersistence(std::vector<smoke::Check>& checks)
 				"the reloaded document lost the World name");
 			require(reloaded->getNumSectors() == runtime.world().getNumSectors(),
 				"the reloaded document has a different Sector count than the live World");
-			require(reloaded->agentImageSetResourceName() == "AgentAtlasTiles",
+			require(reloaded->agentTilesetResourceName() == "AgentAtlasTiles",
 				"the reloaded document lost the Agent image set Resource name");
 		} });
 

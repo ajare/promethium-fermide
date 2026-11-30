@@ -199,10 +199,10 @@ void MapResources::loadAtlases() {
     requests.push_back({name, mandatory});
   };
 
-  ask(world.sectorImageSetResourceName(), false);
-  ask(world.objectImageSetResourceName(), true);
-  ask(world.agentImageSetResourceName(), false);
-  ask(world.furnitureImageSetResourceName(), false);
+  ask(world.sectorTilesetResourceName(), false);
+  ask(world.objectTilesetResourceName(), true);
+  ask(world.agentTilesetResourceName(), false);
+  ask(world.furnitureTilesetResourceName(), false);
 
   for (auto const& request : requests) {
     if (holdsAtlas(request.name)) continue;

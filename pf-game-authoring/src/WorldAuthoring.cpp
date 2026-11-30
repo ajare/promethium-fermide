@@ -1033,21 +1033,21 @@ bool WorldAuthoring::clearActionRegistry(std::string* diagnostic)
 }
 
 // --- Resource binding: image-set names ---
-void WorldAuthoring::setSectorImageSetResourceName(std::string name)
+void WorldAuthoring::setSectorTilesetResourceName(std::string name)
 {
-	world().setSectorImageSetResourceName(std::move(name));
+	world().setSectorTilesetResourceName(std::move(name));
 }
-void WorldAuthoring::setObjectImageSetResourceName(std::string name)
+void WorldAuthoring::setObjectTilesetResourceName(std::string name)
 {
-	world().setObjectImageSetResourceName(std::move(name));
+	world().setObjectTilesetResourceName(std::move(name));
 }
-void WorldAuthoring::setAgentImageSetResourceName(std::string name)
+void WorldAuthoring::setAgentTilesetResourceName(std::string name)
 {
-	world().setAgentImageSetResourceName(std::move(name));
+	world().setAgentTilesetResourceName(std::move(name));
 }
-void WorldAuthoring::setFurnitureImageSetResourceName(std::string name)
+void WorldAuthoring::setFurnitureTilesetResourceName(std::string name)
 {
-	world().setFurnitureImageSetResourceName(std::move(name));
+	world().setFurnitureTilesetResourceName(std::move(name));
 }
 
 // --- In-place property edits ---

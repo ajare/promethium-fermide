@@ -270,14 +270,14 @@ namespace game
 		std::string const& furnitureCatalogueResourceName() const;
 
 		// The image-set Resources the document was authored against.
-		std::string const& sectorImageSetResourceName() const;
+		std::string const& sectorTilesetResourceName() const;
 
 		// The fourth of the four viewport atlases the document selects (#1022).
-		std::string const& objectImageSetResourceName() const;
+		std::string const& objectTilesetResourceName() const;
 
-		std::string const& agentImageSetResourceName() const;
+		std::string const& agentTilesetResourceName() const;
 
-		std::string const& furnitureImageSetResourceName() const;
+		std::string const& furnitureTilesetResourceName() const;
 
 		// The Action registry package basename, empty when none is selected.
 		std::string const& actionRegistryFilename() const;

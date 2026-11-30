@@ -545,9 +545,9 @@ void checkCanvasAtlasSelection() {
   world->addRoom("Back", 1, 0, 0, 8, 1);
   world->finishBuild();
   world->pauseSimulation();
-  std::array<std::string, 4> const selected{world->sectorImageSetResourceName(),
-      world->objectImageSetResourceName(), world->agentImageSetResourceName(),
-      world->furnitureImageSetResourceName()};
+  std::array<std::string, 4> const selected{world->sectorTilesetResourceName(),
+      world->objectTilesetResourceName(), world->agentTilesetResourceName(),
+      world->furnitureTilesetResourceName()};
   for (std::size_t index = 0; index < slots.size(); ++index)
     require(slots[index].selected(*world) == selected[index],
         "The game's '" + std::string(expectedSlots[index])
@@ -573,7 +573,7 @@ void checkCanvasAtlasSelection() {
   // Repointing the World's Objects atlas changes what the game pushes on
   // the very next pass. The game holds no copy of the choice of its own,
   // so there is nothing that can go stale against a live artwork change.
-  world->setObjectImageSetResourceName("ObjectAtlas");
+  world->setObjectTilesetResourceName("ObjectAtlas");
   auto const repointed = app::applyWorldAtlasSelections(*world);
   require(repointed[1].name == "ObjectAtlas",
       "Repointing the World's Objects atlas did not change what the game pushes: "

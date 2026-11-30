@@ -33,8 +33,9 @@ use normal document history.
 
 `resources/test-worlds/chair.furniture.lua` describes the format. Catalogue UUID,
 definition key and usable-point key are reference identities, not display labels.
-Artwork names a region in the World's selected `furnitureImageSet`, defaulting to
-`FurnitureAtlas`; the application resource manager owns its atlas. The chair draws
+Artwork names a region in the World's selected `furnitureTileset`, defaulting to
+`FurnitureAtlasTiles`; the application resource manager owns that tileset and
+the sheet it is cut from. The chair draws
 from the sheet's own `chair-L0` cell - the placeholder rectangle that used to be
 shared with `ObjectAtlas` went with the merged `objects.png` sheet at the #1013
 terminus (#1024). Regions fill one World cell regardless of

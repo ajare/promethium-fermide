@@ -35,9 +35,11 @@ remain part of the World artwork. Play advances the simulation using elapsed
 frame time in seconds; suspended states do not advance it.
 
 The renderer borrows Launcher's MPP services and uses the World's resource-managed
-`sectorImageSet` (default `SectorAtlas`), `agentImageSet` (default `AgentAtlas`),
-`furnitureImageSet` (default `FurnitureAtlas`), and fixed `ObjectAtlas` ImageSets
-from the same `Resources.yaml`. `AgentAtlas` and `FurnitureAtlas` share
+`sectorTileset` (default `SectorAtlasTiles`), `agentTileset` (default
+`AgentAtlasTiles`), `furnitureTileset` (default `FurnitureAtlasTiles`), and
+`objectTileset` (default `ObjectAtlasTiles`) from the same `Resources.yaml`; each
+tileset names the `ImageSet` its tiles are cut from as its own dependency.
+`AgentAtlas` and `FurnitureAtlas` share
 `ObjectAtlasImage` without changing physical geometry or tile names. Furniture
 regions fill one World cell regardless of their pixel dimensions; missing sets or
 regions warn and render magenta without substituting ObjectAtlas artwork.

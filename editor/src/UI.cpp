@@ -9102,7 +9102,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 		// like" on its own, with no exception to explain underneath it: no
 		// Layer carries a sheet of its own, so every Layer draws what this
 		// combo chooses (#1120).
-		auto const& sectorSelected = world->sectorImageSetResourceName();
+		auto const& sectorSelected = world->sectorTilesetResourceName();
 		if (ImGui::BeginCombo(
 			editor::artworkSlotLabel(editor::ArtworkSlot::Sector).c_str(),
 			sectorSelected.c_str()))
@@ -9112,7 +9112,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 				if (ImGui::Selectable(name.c_str(), name == sectorSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
-					document->authoring().setSectorImageSetResourceName(name);
+					document->authoring().setSectorTilesetResourceName(name);
 					commitDocumentEdit(std::move(before));
 				}
 			ImGui::EndCombo();
@@ -9124,7 +9124,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 		// a set that cannot carry the object geometry - the diagnostic below
 		// names the tile and both the declared and the expected extent, so the
 		// choice is actionable rather than just wrong.
-		auto const& objectsSelected = world->objectImageSetResourceName();
+		auto const& objectsSelected = world->objectTilesetResourceName();
 		if (ImGui::BeginCombo(
 			editor::artworkSlotLabel(editor::ArtworkSlot::Objects).c_str(),
 			objectsSelected.c_str()))
@@ -9134,7 +9134,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 				if (ImGui::Selectable(name.c_str(), name == objectsSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
-					document->authoring().setObjectImageSetResourceName(name);
+					document->authoring().setObjectTilesetResourceName(name);
 					commitDocumentEdit(std::move(before));
 				}
 			ImGui::EndCombo();
@@ -9142,7 +9142,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 		auto const objectsDiagnostic = selectWorldObjectImageSet(objectsSelected);
 		renderAtlasSelectionReport(editor::ArtworkSlot::Objects, objectsDiagnostic);
 
-		auto const& furnitureSelected = world->furnitureImageSetResourceName();
+		auto const& furnitureSelected = world->furnitureTilesetResourceName();
 		if (ImGui::BeginCombo(
 			editor::artworkSlotLabel(editor::ArtworkSlot::Furniture).c_str(),
 			furnitureSelected.c_str()))
@@ -9152,7 +9152,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 				if (ImGui::Selectable(name.c_str(), name == furnitureSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
-					document->authoring().setFurnitureImageSetResourceName(name);
+					document->authoring().setFurnitureTilesetResourceName(name);
 					commitDocumentEdit(std::move(before));
 				}
 			ImGui::EndCombo();
@@ -9169,7 +9169,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 								editor::ArtworkSlot::Furniture).c_str(),
 							tile.image.c_str());
 
-		auto const& agentSelected = world->agentImageSetResourceName();
+		auto const& agentSelected = world->agentTilesetResourceName();
 		if (ImGui::BeginCombo(
 			editor::artworkSlotLabel(editor::ArtworkSlot::Agent).c_str(),
 			agentSelected.c_str()))
@@ -9179,7 +9179,7 @@ void renderWorldPanel(editor::DocumentPtr const& document)
 				if (ImGui::Selectable(name.c_str(), name == agentSelected))
 				{
 					auto before = captureDocumentSnapshot(world);
-					document->authoring().setAgentImageSetResourceName(name);
+					document->authoring().setAgentTilesetResourceName(name);
 					commitDocumentEdit(std::move(before));
 				}
 			ImGui::EndCombo();
@@ -10835,10 +10835,10 @@ void renderUI(editor::DocumentPtr& document, shared_ptr<core::Agent> pathingAgen
 		return;
 	}
 
-	selectWorldSectorImageSet(world->sectorImageSetResourceName());
-	selectWorldObjectImageSet(world->objectImageSetResourceName());
-	selectWorldAgentImageSet(world->agentImageSetResourceName());
-	selectWorldFurnitureImageSet(world->furnitureImageSetResourceName());
+	selectWorldSectorImageSet(world->sectorTilesetResourceName());
+	selectWorldObjectImageSet(world->objectTilesetResourceName());
+	selectWorldAgentImageSet(world->agentTilesetResourceName());
+	selectWorldFurnitureImageSet(world->furnitureTilesetResourceName());
 	auto const graph = world->getGraph();
 	renderStatusBar(world);
 	renderControlsWindow(document, graph, pathingAgent);

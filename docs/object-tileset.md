@@ -686,8 +686,9 @@ into a tile from anything at all.
 ### The Objects atlas is a World-level choice, and is checked at load
 
 A World selects the atlas each of its four viewport slots draws from, and the
-Objects slot is one of them (`World::objectImageSetResourceName`, persisted as
-`objectImageSet` from schema version 69). Its default is `ObjectAtlas`, the set
+Objects slot is one of them (`World::objectTilesetResourceName`, persisted as
+`objectTileset` since schema 77 and as `objectImageSet` before that rename). Its
+default is `ObjectAtlasTiles`, the set
 every World drew from before the choice existed, so a document that never names
 one is drawn exactly as it was.
 

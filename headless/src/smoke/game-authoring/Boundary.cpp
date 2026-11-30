@@ -94,13 +94,13 @@ PF_ASSERT_UNREACHABLE(game::WorldRuntime&,
 PF_ASSERT_UNREACHABLE(game::WorldRuntime&, clearActionRegistry(),
 	"the Action registry binding family is reachable from WorldRuntime (#969)")
 PF_ASSERT_UNREACHABLE(game::WorldRuntime&,
-	setSectorImageSetResourceName(std::string{}),
+	setSectorTilesetResourceName(std::string{}),
 	"the image set naming family is reachable from WorldRuntime (#969)")
 PF_ASSERT_UNREACHABLE(game::WorldRuntime&,
-	setAgentImageSetResourceName(std::string{}),
+	setAgentTilesetResourceName(std::string{}),
 	"the image set naming family is reachable from WorldRuntime (#969)")
 PF_ASSERT_UNREACHABLE(game::WorldRuntime&,
-	setFurnitureImageSetResourceName(std::string{}),
+	setFurnitureTilesetResourceName(std::string{}),
 	"the image set naming family is reachable from WorldRuntime (#969)")
 PF_ASSERT_UNREACHABLE(game::WorldRuntime&, saveTo(std::string{}),
 	"saveTo() is reachable from WorldRuntime: persistence belongs to the authoring handle (#969)")

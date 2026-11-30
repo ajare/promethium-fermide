@@ -23,7 +23,7 @@ namespace
 		DocumentHistory artworkHistory;
 		artworkHistory.markSaved();
 		auto before = captureDocumentSnapshot(world, artworkHistory);
-		world->setSectorImageSetResourceName("StationAtlas");
+		world->setSectorTilesetResourceName("StationAtlas");
 		commitDocumentEdit(std::move(before), artworkHistory);
 		require(artworkHistory.isModified(), "Artwork selection must dirty document history");
 		auto restore = [&](DocumentSnapshot const& snapshot) {
@@ -33,7 +33,7 @@ namespace
 			return world->deserialize(*reader, data);
 		};
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->sectorImageSetResourceName() == "SectorAtlasTiles"
+			&& world->sectorTilesetResourceName() == "SectorAtlasTiles"
 			&& !artworkHistory.isModified(),
 			"Artwork undo must restore the saved default");
 		// Every restore below reads a stored artwork name back through the
@@ -43,42 +43,42 @@ namespace
 		// `StationAtlasTiles`, and a custom set comes back as
 		// `CustomAgentsTiles`, not as what was set in memory.
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->sectorImageSetResourceName() == "StationAtlasTiles"
+			&& world->sectorTilesetResourceName() == "StationAtlasTiles"
 			&& artworkHistory.isModified(),
 			"Artwork redo must restore the selected ImageSet");
 		auto agentBefore = captureDocumentSnapshot(world, artworkHistory);
-		world->setAgentImageSetResourceName("CustomAgents");
+		world->setAgentTilesetResourceName("CustomAgents");
 		commitDocumentEdit(std::move(agentBefore), artworkHistory);
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->agentImageSetResourceName() == "AgentAtlasTiles"
-			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
+			&& world->agentTilesetResourceName() == "AgentAtlasTiles"
+			&& world->sectorTilesetResourceName() == "StationAtlasTiles",
 			"Agent artwork undo changed sector artwork");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->agentImageSetResourceName() == "CustomAgentsTiles", "Agent artwork redo lost the selection");
+			&& world->agentTilesetResourceName() == "CustomAgentsTiles", "Agent artwork redo lost the selection");
 		auto furnitureBefore = captureDocumentSnapshot(world, artworkHistory);
-		world->setFurnitureImageSetResourceName("CustomFurniture");
+		world->setFurnitureTilesetResourceName("CustomFurniture");
 		commitDocumentEdit(std::move(furnitureBefore), artworkHistory);
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->furnitureImageSetResourceName() == "FurnitureAtlasTiles"
-			&& world->agentImageSetResourceName() == "CustomAgentsTiles"
-			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
+			&& world->furnitureTilesetResourceName() == "FurnitureAtlasTiles"
+			&& world->agentTilesetResourceName() == "CustomAgentsTiles"
+			&& world->sectorTilesetResourceName() == "StationAtlasTiles",
 			"Furniture artwork undo changed other artwork");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->furnitureImageSetResourceName() == "CustomFurnitureTiles", "Furniture artwork redo lost the selection");
+			&& world->furnitureTilesetResourceName() == "CustomFurnitureTiles", "Furniture artwork redo lost the selection");
 		// The fourth atlas selection round-trips through undo and redo the
 		// same way the other three do, and changing it leaves them alone
 		// (#1022).
 		auto const objectsBefore = captureDocumentSnapshot(world, artworkHistory);
-		world->setObjectImageSetResourceName("CustomObjects");
+		world->setObjectTilesetResourceName("CustomObjects");
 		commitDocumentEdit(std::move(objectsBefore), artworkHistory);
 		require(artworkHistory.undo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->objectImageSetResourceName() == "ObjectAtlasTiles"
-			&& world->furnitureImageSetResourceName() == "CustomFurnitureTiles"
-			&& world->agentImageSetResourceName() == "CustomAgentsTiles"
-			&& world->sectorImageSetResourceName() == "StationAtlasTiles",
+			&& world->objectTilesetResourceName() == "ObjectAtlasTiles"
+			&& world->furnitureTilesetResourceName() == "CustomFurnitureTiles"
+			&& world->agentTilesetResourceName() == "CustomAgentsTiles"
+			&& world->sectorTilesetResourceName() == "StationAtlasTiles",
 			"Objects artwork undo changed other artwork or restored the wrong set");
 		require(artworkHistory.redo(captureDocumentSnapshot(world, artworkHistory), restore)
-			&& world->objectImageSetResourceName() == "CustomObjectsTiles",
+			&& world->objectTilesetResourceName() == "CustomObjectsTiles",
 			"Objects artwork redo lost the selection");
 		DocumentHistory worldHistory;
 		DocumentHistory registryHistory;

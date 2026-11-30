@@ -20,6 +20,13 @@ namespace persistence
 	void worldRoundTripsAuthoredStateAndAgents(smoke::Context const&);
 	void worldsDefaultToTheCanonicalAtlases(smoke::Context const&);
 	void existingWorldsKeepTheirStoredAtlasSelections(smoke::Context const&);
+	// The slot-key rename (#1142): a document written under the pre-rename
+	// `*ImageSet` keys still resolves the four sheets it drew, the writer
+	// persists no key naming an image set, and a document written at this
+	// schema version round-trips unchanged.
+	void aPreRenameDocumentStillDrawsItsFourSheets(smoke::Context const&);
+	void theWriterPersistsNoImageSetSlotKey(smoke::Context const&);
+	void aCurrentWorldDocumentRoundTripsWithoutChange(smoke::Context const&);
 	void legacyWorldYamlStillLoads(smoke::Context const&);
 	void legacyVersion3WorldYamlStillLoadsWithDefaultLayers(smoke::Context const&);
 	void version4WorldYamlStillLoads(smoke::Context const&);

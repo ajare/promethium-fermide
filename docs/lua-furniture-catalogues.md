@@ -51,9 +51,10 @@ owned Marker and does not imply Furniture use.
   position it holds in its piece - `<piece>-<role><level>`, or `-XY` for the
   irregular footprint a role cannot name; see
   [FurnitureAtlas and the tile naming convention](object-tileset.md#furnitureatlas-and-the-tile-naming-convention).
-  The World selects `furnitureImageSet`
-  (default `FurnitureAtlas`), independently of its catalogue, Agent and Sector artwork.
-  The editor's **Artwork** section lists registered ImageSets for its slot; changes are
+  The World selects `furnitureTileset`
+  (default `FurnitureAtlasTiles`), independently of its catalogue, Agent and Sector
+  artwork. The editor's **Artwork** section lists the registered object tilesets
+  for its slot; changes are
   immediate, persisted and undoable, including palette and placement previews. Play
   uses the same selection. Each region fills one World cell regardless of source pixel
   dimensions; routing, usable points and physical layout never change with artwork.

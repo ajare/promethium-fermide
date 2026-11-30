@@ -1,8 +1,8 @@
-version: 76
-sectorImageSet: SectorAtlas
-objectImageSet: ObjectAtlas
-agentImageSet: AgentAtlas
-furnitureImageSet: FurnitureAtlas
+version: 77
+sectorTileset: SectorAtlasTiles
+objectTileset: ObjectAtlasTiles
+agentTileset: AgentAtlasTiles
+furnitureTileset: FurnitureAtlasTiles
 nextDumbwaiterId: 1
 nextFurnitureId: 1
 name: Lift Test 1

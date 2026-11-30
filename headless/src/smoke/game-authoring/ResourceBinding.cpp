@@ -140,29 +140,29 @@ void registerGameAuthoringResourceBinding(std::vector<smoke::Check>& checks)
 			// (#1023), and the runtime reads those too. All four of those
 			// defaults name a tileset resource now, so all four carry the
 			// `Tiles` suffix (#1133, #1134).
-			require(runtime.sectorImageSetResourceName() == "SectorAtlasTiles"
-				&& runtime.agentImageSetResourceName() == "AgentAtlasTiles"
-				&& runtime.furnitureImageSetResourceName() == "FurnitureAtlasTiles"
-				&& runtime.objectImageSetResourceName() == "ObjectAtlasTiles",
+			require(runtime.sectorTilesetResourceName() == "SectorAtlasTiles"
+				&& runtime.agentTilesetResourceName() == "AgentAtlasTiles"
+				&& runtime.furnitureTilesetResourceName() == "FurnitureAtlasTiles"
+				&& runtime.objectTilesetResourceName() == "ObjectAtlasTiles",
 				"the runtime does not read the default image set names a fresh World carries");
 
-			authoring.setSectorImageSetResourceName("sectors.tiles.lua");
-			authoring.setObjectImageSetResourceName("objects.tiles.lua");
-			authoring.setAgentImageSetResourceName("agents.tiles.lua");
-			authoring.setFurnitureImageSetResourceName("furniture.tiles.lua");
-			require(runtime.sectorImageSetResourceName() == "sectors.tiles.lua",
+			authoring.setSectorTilesetResourceName("sectors.tiles.lua");
+			authoring.setObjectTilesetResourceName("objects.tiles.lua");
+			authoring.setAgentTilesetResourceName("agents.tiles.lua");
+			authoring.setFurnitureTilesetResourceName("furniture.tiles.lua");
+			require(runtime.sectorTilesetResourceName() == "sectors.tiles.lua",
 				"the runtime does not report the Sector image set the handle named");
-			require(runtime.objectImageSetResourceName() == "objects.tiles.lua",
+			require(runtime.objectTilesetResourceName() == "objects.tiles.lua",
 				"the runtime does not report the Objects image set the handle named");
-			require(runtime.agentImageSetResourceName() == "agents.tiles.lua",
+			require(runtime.agentTilesetResourceName() == "agents.tiles.lua",
 				"the runtime does not report the Agent image set the handle named");
-			require(runtime.furnitureImageSetResourceName() == "furniture.tiles.lua",
+			require(runtime.furnitureTilesetResourceName() == "furniture.tiles.lua",
 				"the runtime does not report the Furniture image set the handle named");
 
 			// Setting a name to what it already is changes nothing, and in
 			// particular does not dirty the document a second time over.
 			authoring.world().markSaved();
-			authoring.setSectorImageSetResourceName("sectors.tiles.lua");
+			authoring.setSectorTilesetResourceName("sectors.tiles.lua");
 			require(!authoring.world().isModified(),
 				"re-setting an unchanged image set name dirtied the document");
 		} });

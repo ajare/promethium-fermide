@@ -15,16 +15,23 @@ namespace core
 
 	// The World schema version this build writes, and the only version its reader
 	// accepts. A document declaring any other version is refused at the version
-	// boundary: there is no backward compatibility, no field translation, and no
-	// migration. Bumping this constant therefore invalidates every World document
-	// written before the bump.
+	// boundary: the reader does not translate a document from one schema to the
+	// next, so bumping this constant invalidates every World document written
+	// before the bump.
+	//
+	// A rename that lands with a bump is carried by the key, not by the version.
+	// Schema 77 renamed the four viewport slot keys from `*ImageSet` to
+	// `*Tileset`, and the reader takes each selection from either spelling
+	// (`storedSlotTilesetName` in `WorldSerialization.cpp`) so that the rename
+	// does not quietly reset an author's chosen artwork to the default. That is
+	// one alias for one rename, not a general translation layer.
 	//
 	// This is the only place the current version is written down. Checks that mean
 	// "the version this build writes" read this constant, and checks that need a
 	// document from beyond the cap derive it as `WorldSchemaVersion + 1` rather
 	// than hard-coding the next number, which is how a bump keeps those checks
 	// honest.
-	inline constexpr std::uint32_t WorldSchemaVersion{ 76 };
+	inline constexpr std::uint32_t WorldSchemaVersion{ 77 };
 
 	enum class WorldDocumentFormat
 	{

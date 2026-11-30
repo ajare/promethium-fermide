@@ -257,24 +257,24 @@ namespace game
 		return requireLive("WorldRuntime::furnitureCatalogueResourceName").furnitureCatalogueResourceName();
 	}
 
-	std::string const& WorldRuntime::sectorImageSetResourceName() const
+	std::string const& WorldRuntime::sectorTilesetResourceName() const
 	{
-		return requireLive("WorldRuntime::sectorImageSetResourceName").sectorImageSetResourceName();
+		return requireLive("WorldRuntime::sectorTilesetResourceName").sectorTilesetResourceName();
 	}
 
-	std::string const& WorldRuntime::objectImageSetResourceName() const
+	std::string const& WorldRuntime::objectTilesetResourceName() const
 	{
-		return requireLive("WorldRuntime::objectImageSetResourceName").objectImageSetResourceName();
+		return requireLive("WorldRuntime::objectTilesetResourceName").objectTilesetResourceName();
 	}
 
-	std::string const& WorldRuntime::agentImageSetResourceName() const
+	std::string const& WorldRuntime::agentTilesetResourceName() const
 	{
-		return requireLive("WorldRuntime::agentImageSetResourceName").agentImageSetResourceName();
+		return requireLive("WorldRuntime::agentTilesetResourceName").agentTilesetResourceName();
 	}
 
-	std::string const& WorldRuntime::furnitureImageSetResourceName() const
+	std::string const& WorldRuntime::furnitureTilesetResourceName() const
 	{
-		return requireLive("WorldRuntime::furnitureImageSetResourceName").furnitureImageSetResourceName();
+		return requireLive("WorldRuntime::furnitureTilesetResourceName").furnitureTilesetResourceName();
 	}
 
 	std::string const& WorldRuntime::actionRegistryFilename() const

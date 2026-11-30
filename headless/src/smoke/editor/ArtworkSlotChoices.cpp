@@ -76,12 +76,12 @@ namespace
 	{
 		switch (slot)
 		{
-		case editor::ArtworkSlot::Sector: return world.sectorImageSetResourceName();
-		case editor::ArtworkSlot::Objects: return world.objectImageSetResourceName();
-		case editor::ArtworkSlot::Furniture: return world.furnitureImageSetResourceName();
-		case editor::ArtworkSlot::Agent: return world.agentImageSetResourceName();
+		case editor::ArtworkSlot::Sector: return world.sectorTilesetResourceName();
+		case editor::ArtworkSlot::Objects: return world.objectTilesetResourceName();
+		case editor::ArtworkSlot::Furniture: return world.furnitureTilesetResourceName();
+		case editor::ArtworkSlot::Agent: return world.agentTilesetResourceName();
 		}
-		return world.sectorImageSetResourceName();
+		return world.sectorTilesetResourceName();
 	}
 
 	// Every declared name in the shipped application manifest, grouped by the
@@ -222,9 +222,11 @@ namespace
 	// Every string literal in a slice of source.
 	//
 	// The claim is about what the panel *shows*, and what it shows arrives as
-	// a literal. Identifiers carry the old word too - `setSectorImageSet
-	// ResourceName` is a World accessor and stays as it is - so searching the
-	// whole text for "ImageSet" would report the accessor as a caption.
+	// a literal. Identifiers elsewhere still carry the old word - the render
+	// stack's `selectWorldSectorImageSet` installer is one - so searching the
+	// whole text for "ImageSet" would report a function name as a caption.
+	// The World's own accessors stopped carrying it at #1142, when they were
+	// renamed for the tileset each one holds.
 	std::vector<std::string> stringLiterals(std::string const& text)
 	{
 		std::vector<std::string> literals;
@@ -426,20 +428,20 @@ namespace editor_smoke
 		// A repoint in the sector family: the new selection is still one of
 		// the two the Sector slot lists, and the other three slots are
 		// untouched by it.
-		world->setSectorImageSetResourceName("StationAtlasTiles");
+		world->setSectorTilesetResourceName("StationAtlasTiles");
 		everySlotShowsItsOwnSelection("repointed");
-		require(world->sectorImageSetResourceName() == "StationAtlasTiles",
+		require(world->sectorTilesetResourceName() == "StationAtlasTiles",
 			"the Sector repoint did not reach the World the panel binds to");
-		require(world->objectImageSetResourceName() == "ObjectAtlasTiles"
-				&& world->agentImageSetResourceName() == "AgentAtlasTiles"
-				&& world->furnitureImageSetResourceName() == "FurnitureAtlasTiles",
+		require(world->objectTilesetResourceName() == "ObjectAtlasTiles"
+				&& world->agentTilesetResourceName() == "AgentAtlasTiles"
+				&& world->furnitureTilesetResourceName() == "FurnitureAtlasTiles",
 			"repointing the Sector slot moved an object-shaped slot with it");
 
 		// A repoint in the object family, into a sheet that is not the
 		// default for that slot.
-		world->setAgentImageSetResourceName("DoctorFemale1AtlasTiles");
+		world->setAgentTilesetResourceName("DoctorFemale1AtlasTiles");
 		everySlotShowsItsOwnSelection("agent-repointed");
-		require(world->agentImageSetResourceName() == "DoctorFemale1AtlasTiles",
+		require(world->agentTilesetResourceName() == "DoctorFemale1AtlasTiles",
 			"the Agent repoint did not reach the World the panel binds to");
 
 		// And the four selections are four names from two families, never a

@@ -473,10 +473,10 @@ namespace game
 	// act, so it is here; reading one is a fact about the document, so it is
 	// on `WorldRuntime`. The pair is the boundary drawn at the finest grain
 	// this family allows.
-	void setSectorImageSetResourceName(std::string name);
-	void setObjectImageSetResourceName(std::string name);
-	void setAgentImageSetResourceName(std::string name);
-	void setFurnitureImageSetResourceName(std::string name);
+	void setSectorTilesetResourceName(std::string name);
+	void setObjectTilesetResourceName(std::string name);
+	void setAgentTilesetResourceName(std::string name);
+	void setFurnitureTilesetResourceName(std::string name);
 
 	// --- In-place property edits -------------------------------------
 	// These change one authored property of something that already exists, so

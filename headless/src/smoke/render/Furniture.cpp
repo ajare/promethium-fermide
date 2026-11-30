@@ -177,7 +177,7 @@ namespace
 			}
 		};
 		check(LayerRenderStyle::Solid, {{0,0},{800,600}}, 2);
-		world->setFurnitureImageSetResourceName("AlternateFurniture");
+		world->setFurnitureTilesetResourceName("AlternateFurniture");
 		auto graph = world->getGraph(); auto markers = world->getMarkerIds();
 		auto const definition = world->furnitureCatalogue()->definition("chair");
 		for (bool available : {false, true})
@@ -213,7 +213,7 @@ namespace
 			require(previewCount == 2, "Furniture placement preview ignored selected artwork/fallback");
 		}
 		setFurnitureTileset(originalFurniture, static_cast<TextureId>(1));
-		world->setFurnitureImageSetResourceName("FurnitureAtlas");
+		world->setFurnitureTilesetResourceName("FurnitureAtlas");
 		gUISettings.visibleLayer = 0;
 		check(LayerRenderStyle::Solid, {{0,0},{800,600}}, 4, true);
 		require(UISettings{}.renderMarkers, "Markers must be visible by default");

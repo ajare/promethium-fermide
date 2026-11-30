@@ -737,10 +737,18 @@ namespace core
 		// or migrating it. Bumping WorldSchemaVersion therefore invalidates every
 		// document written before the bump.
 		serializer.writeUint32("version", WorldSchemaVersion);
-		serializer.writeString("sectorImageSet", mSectorImageSetResourceName);
-		serializer.writeString("objectImageSet", mObjectImageSetResourceName);
-		serializer.writeString("agentImageSet", mAgentImageSetResourceName);
-		serializer.writeString("furnitureImageSet", mFurnitureImageSetResourceName);
+		// The four viewport slot keys, each named for the tileset the slot holds
+		// (#1142). They carry the tileset's own resource name, not the name of
+		// the sheet that tileset is cut from; the sheet arrives as the tileset's
+		// own `ImageSet` dependency. Schema 77 renamed these keys from the
+		// `*ImageSet` spelling they held while the slots still named a pixel
+		// sheet. The writer never emits the old spelling; a document that still
+		// carries one is read under it by `storedSlotTilesetName`, so a save
+		// made before the rename keeps the artwork its author chose.
+		serializer.writeString("sectorTileset", mSectorTilesetResourceName);
+		serializer.writeString("objectTileset", mObjectTilesetResourceName);
+		serializer.writeString("agentTileset", mAgentTilesetResourceName);
+		serializer.writeString("furnitureTileset", mFurnitureTilesetResourceName);
 		serializer.writeUint64("nextDumbwaiterId", mNextDumbwaiterId);
 		// Derived physical Buttons add landing object slots compared with the
 		// original Dumbwaiter layout. Remember that layout for stable-ID replay.
@@ -781,7 +789,7 @@ namespace core
 		serializer.writeUint32("levelsHigh", mLevelsHigh);
 		// The Layer table: one named-field record per Layer, carrying the Layer's
 		// name.  No per-Layer `sectorImageSet` is written (#1125) - every Layer
-		// draws the World's sector Image set, so there is no per-Layer artwork
+		// draws the World's sector tileset, so there is no per-Layer artwork
 		// state left to record.
 		serializer.writeUint32("layerCount", getLayerCount());
 
@@ -1615,20 +1623,19 @@ namespace core
 	// The tileset resource name a stored viewport artwork name resolves to
 	// (#1133 for the Sector slot, #1134 for the three object-shaped ones).
 	//
-	// All four viewport slots name a tileset now, and the tileset that goes
-	// with an atlas is named `<AtlasName>Tiles` beside it. A document written
-	// before the move stored the atlas itself - `SectorAtlas`, `ObjectAtlas`,
+	// All four viewport slots name a tileset, and the tileset that goes with an
+	// atlas is named `<AtlasName>Tiles` beside it. A document written before
+	// the move stored the atlas itself - `SectorAtlas`, `ObjectAtlas`,
 	// `AgentAtlas`, `FurnitureAtlas` - so the old name is read as the tileset
 	// sitting next to it, which pairs the same sheet with the same render
 	// semantics and draws what it drew before.
 	//
-	// The rule is applied only where it has not already been applied. This
-	// build's schema version is unchanged by the move, so a document this
-	// build wrote already carries the tileset name, and suffixing it again
-	// on the next load would ask for `ObjectAtlasTilesTiles` - a resource
-	// nothing declares, and one that would make the slot paint magenta for a
-	// World that was drawing fine. An empty name is left empty: that is an
-	// absent selection, not an old one.
+	// The rule is applied only where it has not already been applied. A name
+	// that already carries the suffix is left alone: suffixing it again would
+	// ask for `ObjectAtlasTilesTiles`, a resource nothing declares, and one
+	// that would make the slot paint magenta for a World that was drawing
+	// fine. An empty name is left empty: that is an absent selection, not an
+	// old one.
 	std::string tilesetResourceNameFor(std::string const& stored)
 	{
 		static std::string const suffix{ "Tiles" };
@@ -1637,6 +1644,30 @@ namespace core
 			&& stored.compare(stored.size() - suffix.size(), suffix.size(), suffix) == 0)
 			return stored;
 		return stored + suffix;
+	}
+
+	// The tileset one viewport slot stores, read under the key schema 77 writes
+	// for it and falling back to the key the same slot used before the rename
+	// (#1142).
+	//
+	// The rename moved the key, not the selection: a document written before
+	// schema 77 holds the author's chosen atlas under `<slot>ImageSet`, and
+	// reading only the new key would drop that choice to the default and hand
+	// the author back the stock sheets they deliberately replaced. So a
+	// missing new key falls back to the old one, and the value from either is
+	// resolved by `tilesetResourceNameFor`, which is the same rule that moved
+	// the stored atlas names onto tileset resources in the first place.
+	//
+	// Where a document carries both spellings the current key wins. This build
+	// never writes the old one, so the two only meet in a hand-edited file,
+	// and there the key that names what the slot actually holds now is the
+	// word to take.
+	std::string storedSlotTilesetName(Serializer& serializer, char const* key,
+		char const* legacyKey, char const* fallback)
+	{
+		if (serializer.hasField(key))
+			return tilesetResourceNameFor(serializer.readString(key));
+		return tilesetResourceNameFor(serializer.readString(legacyKey, true, fallback));
 	}
 
 	bool World::deserializeImpl(Serializer& serializer, SerializationWorkData& workData)
@@ -1664,21 +1695,22 @@ namespace core
 		std::shared_ptr<const FurnitureCatalogue> furnitureCatalogue;
 		// All four viewport slots name a tileset resource, and the defaults are
 		// the tilesets that ship beside the four default sheets (#1133, #1134).
-		// A document that stores an old sheet name is resolved through
+		// Each slot is read under its schema 77 key, falling back to the key it
+		// wrote before the rename, and the stored name is resolved through
 		// `tilesetResourceNameFor`, which is also what keeps a name already in
 		// the new form from being moved twice.
-		auto sectorImageSetName = tilesetResourceNameFor(
-			serializer.readString("sectorImageSet", true, "SectorAtlasTiles"));
+		auto sectorTilesetName = storedSlotTilesetName(serializer, "sectorTileset",
+			"sectorImageSet", "SectorAtlasTiles");
 		// The fourth atlas selection (#1022). Absent on every document written
 		// before the Objects atlas became selectable, where it reads the
 		// canonical tileset - which, since the #1013 terminus dropped the
 		// `New` suffix, is the sheet sized for the 128x320 World cell.
-		auto objectImageSetName = tilesetResourceNameFor(
-			serializer.readString("objectImageSet", true, "ObjectAtlasTiles"));
-		auto agentImageSetName = tilesetResourceNameFor(
-			serializer.readString("agentImageSet", true, "AgentAtlasTiles"));
-		auto furnitureImageSetName = tilesetResourceNameFor(
-			serializer.readString("furnitureImageSet", true, "FurnitureAtlasTiles"));
+		auto objectTilesetName = storedSlotTilesetName(serializer, "objectTileset",
+			"objectImageSet", "ObjectAtlasTiles");
+		auto agentTilesetName = storedSlotTilesetName(serializer, "agentTileset",
+			"agentImageSet", "AgentAtlasTiles");
+		auto furnitureTilesetName = storedSlotTilesetName(serializer, "furnitureTileset",
+			"furnitureImageSet", "FurnitureAtlasTiles");
 		std::string furnitureResourceName;
 		// Schemas 43-49 were emitted independently by the Furniture and
 		// Chamber/Dumbwaiter branches, so either identity field may be absent.
@@ -2487,10 +2519,10 @@ namespace core
 			while (candidate.getLayerCount() < layerCount) candidate.addLayer();
 			candidate.mFurnitureCatalogue = furnitureCatalogue;
 			candidate.mFurnitureCatalogueResourceName = furnitureResourceName;
-			candidate.mSectorImageSetResourceName = sectorImageSetName;
-			candidate.mObjectImageSetResourceName = objectImageSetName;
-			candidate.mAgentImageSetResourceName = agentImageSetName;
-			candidate.mFurnitureImageSetResourceName = furnitureImageSetName;
+			candidate.mSectorTilesetResourceName = sectorTilesetName;
+			candidate.mObjectTilesetResourceName = objectTilesetName;
+			candidate.mAgentTilesetResourceName = agentTilesetName;
+			candidate.mFurnitureTilesetResourceName = furnitureTilesetName;
 			candidate.mDeserializingConstruction = true;
 			for (auto& record : records)
 			{
@@ -2579,10 +2611,10 @@ namespace core
 		mNextFurnitureId = nextFurnitureId;
 		mFurnitureCatalogue = std::move(furnitureCatalogue);
 		mFurnitureCatalogueResourceName = std::move(furnitureResourceName);
-		mSectorImageSetResourceName = std::move(sectorImageSetName);
-		mObjectImageSetResourceName = std::move(objectImageSetName);
-		mAgentImageSetResourceName = std::move(agentImageSetName);
-		mFurnitureImageSetResourceName = std::move(furnitureImageSetName);
+		mSectorTilesetResourceName = std::move(sectorTilesetName);
+		mObjectTilesetResourceName = std::move(objectTilesetName);
+		mAgentTilesetResourceName = std::move(agentTilesetName);
+		mFurnitureTilesetResourceName = std::move(furnitureTilesetName);
 		mActionRegistry = std::move(actionRegistry);
 		mActionRegistryFilename = std::move(actionFilename);
 		mMarkerActions = std::move(markerActions);
@@ -3250,10 +3282,10 @@ namespace core
 		candidate->mLayerInfos = mLayerInfos;
 		candidate->mFurnitureCatalogue = mFurnitureCatalogue;
 		candidate->mFurnitureCatalogueResourceName = mFurnitureCatalogueResourceName;
-		candidate->mSectorImageSetResourceName = mSectorImageSetResourceName;
-		candidate->mObjectImageSetResourceName = mObjectImageSetResourceName;
-		candidate->mAgentImageSetResourceName = mAgentImageSetResourceName;
-		candidate->mFurnitureImageSetResourceName = mFurnitureImageSetResourceName;
+		candidate->mSectorTilesetResourceName = mSectorTilesetResourceName;
+		candidate->mObjectTilesetResourceName = mObjectTilesetResourceName;
+		candidate->mAgentTilesetResourceName = mAgentTilesetResourceName;
+		candidate->mFurnitureTilesetResourceName = mFurnitureTilesetResourceName;
 		candidate->mActionRegistry = mActionRegistry;
 		candidate->mActionRegistryFilename = mActionRegistryFilename;
 		candidate->mMarkerActions = mMarkerActions;

@@ -31,6 +31,9 @@ set(names windowframe/aWindowDocumentCarriesNoWindowframe windowframe/aWindowWor
     recent-documents-restart recent-documents-missing
     worldsDefaultToTheCanonicalAtlases
     existingWorldsKeepTheirStoredAtlasSelections
+    aPreRenameDocumentStillDrawsItsFourSheets
+    theWriterPersistsNoImageSetSlotKey
+    aCurrentWorldDocumentRoundTripsWithoutChange
     agentPoses
     agentRestoreRejectsMalformedPositions
     agentRestoreRejectsBackgroundAndUnreachableDestination
