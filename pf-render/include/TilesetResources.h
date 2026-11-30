@@ -2,7 +2,6 @@
 
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 
 #include <willpower/application/resourcesystem/Resource.h>
@@ -115,41 +114,6 @@ namespace pf::render
 	std::shared_ptr<wp::application::resourcesystem::ImageSetResource>
 		objectSheetOf(
 			std::shared_ptr<wp::application::resourcesystem::Resource> const& slot);
-
-	// Re-reads one tileset and everything it is made of, deepest first, in
-	// the order a refresh has to happen in (#1134).
-	//
-	// The order is not arbitrary and it is the whole of what this function
-	// is for. The `Image` is the resource holding the decoded file, so it
-	// goes before the `ImageSet` that points at it: refreshing only the set
-	// would re-read the region definitions and leave the pixels exactly as
-	// they were. The `Content` `TextFile` goes before the tileset that
-	// parses it, because the tileset re-parses whatever its content is
-	// holding at the moment it is created, and refreshing the tileset over a
-	// stale text resource would re-parse the bytes that were already there
-	// and call the reload a success.
-	//
-	// `refreshed` is the set of resources the caller's pass has already
-	// refreshed, keyed by resource identity. Each resource is refreshed at
-	// most once across the pass, which is what lets several tilesets cut
-	// from one `Image` share the read instead of decoding the same file
-	// once per tileset. Every resource this touches is added to the set,
-	// including the tileset itself.
-	//
-	// The tileset's declared dependency list is not walked; both
-	// dependencies are known here because a tileset declares exactly two,
-	// which is also why a tileset that grew a third would have to have the
-	// list below grown with it. `refreshWithDependencies()` (#1136) is the
-	// generic walk that reads the declared list instead of knowing it, and
-	// #1137 moves this call over to it; this function exists until then
-	// because the reload seam still drives the tileset-shaped version.
-	//
-	// Throws when `tileset` is neither tileset type, or names no sheet, or
-	// names a sheet with no decoded image behind it.
-	void refreshTilesetChain(
-		wp::application::resourcesystem::ResourceManager& manager,
-		std::shared_ptr<wp::application::resourcesystem::Resource> const& tileset,
-		std::set<wp::application::resourcesystem::Resource*>& refreshed);
 
 	// The object-shaped TileSet as a resource (#1134, spec #1129).
 	//

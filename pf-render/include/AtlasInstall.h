@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <willpower/application/resourcesystem/ResourceCallback.h>
+
 #include "DrawTypes.h"
 #include "ObjectTileset.h"
 #include "SectorTileset.h"
@@ -609,8 +611,117 @@ namespace pf::render
 	// we cannot read", and a reload picks nothing - there is no choice to
 	// paint magenta for, only a sheet that was drawing and could not be read
 	// again (#1087).
+	//
+	// The refresh itself is the dependency-driven walk of #1136 rather than a
+	// walk that knows a tileset declares a text file and a sheet and an image
+	// (#1137). What that buys is that a tileset growing a third dependency is
+	// reloaded without anything here being edited, because nothing here names
+	// a resource kind.
+	//
+	// `observer`, when given, is handed to every refresh the walk makes and
+	// so sees which resources the pass actually re-created, and in what
+	// order. It is the manager's own observation seam rather than a new one,
+	// and it is what lets a caller check the walk instead of taking its word
+	// for it - which is the only way to tell "decoded once" from "decoded
+	// twice and reported once".
+	//
+	// `refreshed` is the caller's record of what the pass has refreshed, and
+	// is threaded through from `reloadViewportArtwork` below so that one
+	// reload of sheets and slots shares one record instead of taking one per
+	// group.
 	SectorSheetReload reloadSectorSheets(
 		wp::application::resourcesystem::ResourceManager& manager,
-		AtlasInstaller& installer);
+		AtlasInstaller& installer,
+		std::set<wp::application::resourcesystem::Resource*>& refreshed,
+		wp::application::resourcesystem::ResourceCallback const& observer = nullptr);
+
+	// The same walk with a record of its own, for a caller reloading nothing
+	// alongside it and so having nothing to share a record with.
+	inline SectorSheetReload reloadSectorSheets(
+		wp::application::resourcesystem::ResourceManager& manager,
+		AtlasInstaller& installer,
+		wp::application::resourcesystem::ResourceCallback const& observer = nullptr)
+	{
+		std::set<wp::application::resourcesystem::Resource*> refreshed;
+		return reloadSectorSheets(manager, installer, refreshed, observer);
+	}
+
+	// One object-shaped viewport slot as the reload pass reported it.
+	//
+	// Same shape as one Sector sheet's entry, and deliberately so: the pass
+	// asks each thing it reloaded the same question - did it come back, and
+	// if not why - and which kind of resource it asked is not part of the
+	// answer.
+	struct ReloadedSlot
+	{
+		std::string name;
+		// Empty means the slot was re-read and re-installed. Anything else is
+		// the reason it was not.
+		std::string diagnostic;
+	};
+
+	// What one Reload Artwork pass over the four viewport slots came back
+	// with (#1137).
+	//
+	// The Sector sheets and the three object-shaped slots are reported apart
+	// because they are walked apart - the sheets off the keyed registry, the
+	// slots off the slot struct - and a caller that wants to say which of
+	// the two a failure came from needs that distinction. What is joined is
+	// the diagnostic, because the person who clicked Reload Artwork wants
+	// one list of what went wrong and not two.
+	struct ArtworkReload
+	{
+		SectorSheetReload sector;
+		// The Objects, Agent and Furniture slots, in the order the pass
+		// walked them.
+		std::vector<ReloadedSlot> slots;
+
+		// True when every sheet and every slot came back.
+		bool clean() const;
+
+		// Every failure, one per line: the Sector sheets first, in registry
+		// order, then the slots in the order they were walked. Empty means
+		// the whole pass came back.
+		std::string diagnostic() const;
+	};
+
+	// Reloads everything the four viewport slots draw from, in one pass,
+	// off disk (#1137). This is the whole of what the editor's Reload
+	// Artwork button does; the button is one call to this and one report.
+	//
+	// The pass is the Sector walk of #1093 plus the three object-shaped
+	// slots, and the reason it is one function rather than two calls a
+	// caller makes in order is the `refreshed` set. Every resource the pass
+	// refreshes goes into one set that spans the sheets and the slots, so a
+	// decode two of these share is one decode for the whole reload however
+	// the sharing happens to fall. A caller that made the two calls itself
+	// would get two sets and could not tell anyone that it had decoded the
+	// same picture twice.
+	//
+	// Each slot goes back through the dependency-driven refresh of #1136 -
+	// the walk down the resource's own declared dependency list, deepest
+	// first - and not through a list of the kinds a tileset is made of.
+	// Which is what makes one Reload Artwork pick up an edited PNG and an
+	// edited TileSet file together: both are behind the tileset the slot
+	// names, and the walk reaches both without knowing which is which.
+	//
+	// The two guarantees the pass is built to keep are the two the reload has
+	// always kept. Nothing here changes which sheet draws: the sheet that was
+	// drawing goes back through the write that draws and every other sheet
+	// goes back in alongside it. And nothing here replaces a sheet that
+	// could not be re-read with the empty sheet a refused *selection*
+	// stores - a reload picks nothing, so there is no refused choice to
+	// paint magenta for (#1095).
+	//
+	// One slot's failure is that slot's own. It is caught, named with the
+	// slot, and the pass carries on to the next one.
+	//
+	// `observer`, when given, sees every refresh the pass makes across all
+	// four slots, which is what lets a caller pin that a shared image was
+	// decoded once by the reload rather than once per slot.
+	ArtworkReload reloadViewportArtwork(
+		wp::application::resourcesystem::ResourceManager& manager,
+		AtlasInstaller& installer, ViewportAtlasSlots& slots,
+		wp::application::resourcesystem::ResourceCallback const& observer = nullptr);
 
 }

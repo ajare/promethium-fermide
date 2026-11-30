@@ -480,17 +480,29 @@ namespace
 	// `mutateRegions` is handed the region sequence by value because a
 	// `YAML::Node` is a handle over shared node data: copying it is how
 	// yaml-cpp spells "the same node".
+	//
+	// `mutateRecord` runs over every record of the shipped manifest before
+	// any reference in it is read, so a check that repoints a dependency
+	// stages the graph as it now reads rather than as it was shipped
+	// (#1137). That order is the whole point: the picture a record was
+	// repointed away from then never gets staged at all, which is what makes
+	// "decoded once" mean once rather than "once, with a second picture
+	// sitting unused beside it where nobody would notice".
 	class StagedAtlasDirectory
 	{
 	public:
 		StagedAtlasDirectory(smoke::Context const& context,
 			std::string const& tag, std::vector<std::string> const& atlases,
 			std::string const& driftAtlas = {},
-			std::function<void(YAML::Node)> const& mutateRegions = {})
+			std::function<void(YAML::Node)> const& mutateRegions = {},
+			std::function<void(YAML::Node&)> const& mutateRecord = {})
 			: mDirectory(context.temporaryRoot() / tag)
 		{
-			auto const shipped = YAML::LoadFile(
+			auto shipped = YAML::LoadFile(
 				context.fixture("resources/Resources.yaml").string());
+			if (mutateRecord)
+				for (auto record : shipped["Resources"]["Resource"])
+					if (record.IsMap()) mutateRecord(record);
 			auto const entries = manifestEntries(shipped);
 			auto const registry = atlasSetRegistry(context);
 			std::set<std::string> wanted(atlases.begin(), atlases.end());
@@ -3189,6 +3201,600 @@ namespace
 	}
 
 	// ------------------------------------------------------------------
+	// #1137 - Reload Artwork drives the whole dependency chain.
+	//
+	// The Reload Artwork button calls `reloadWorldArtwork()`, which calls
+	// `WorldRenderStack::reloadImageSets()`, which is now one call to
+	// `pf::render::reloadViewportArtwork()`. That function is the whole of
+	// the pass, and it lives in the GPU-free install path, which is what
+	// makes the button's own work reachable from here: the four viewport
+	// slots and every installed Sector sheet, through one pass, over a
+	// real resource manager on a staged copy of the shipped manifest.
+	//
+	// What is asserted:
+	//
+	//   * one reload picks up an edited PNG and an edited TileSet file
+	//     together - the two edits an artist makes, landed by one click;
+	//   * the sheet that was drawing before the reload is the sheet that
+	//     draws after it, and it was itself re-read on the way there;
+	//   * a sheet whose refresh succeeded and whose re-pairing was refused
+	//     keeps every surface it had and keeps its drawn role;
+	//   * a failure in one sheet names that sheet and does not stop the
+	//     other sheet, or the other three slots, from reloading;
+	//   * two slots cut from one image decode that image once for the
+	//     whole reload, which is the one thing the single record of what
+	//     the pass has refreshed buys;
+	//   * the button and these checks cannot drift, because the stack's
+	//     function is nothing but the delegation.
+	// ------------------------------------------------------------------
+
+	// The atlases a reload check stages: the four the viewport draws from,
+	// plus the Station sheet beside the World's own. The second Sector sheet
+	// is what makes "did the reload walk the registry" a question with an
+	// answer other than one.
+	std::vector<std::string> const kReloadAtlases{ "SectorAtlas", "StationAtlas",
+		"ObjectAtlas", "AgentAtlas", "FurnitureAtlas" };
+
+	// Rewrites one dependency entry of a manifest record to point at a
+	// different resource. A single dependency is spelled as a map and
+	// several as a sequence, so both shapes are handled rather than either
+	// assumed - which one a given record uses is not something a caller
+	// should have to know.
+	void repointDependency(YAML::Node& record, std::string const& id,
+		std::string const& target)
+	{
+		auto const repoint = [&](YAML::Node& entry)
+		{
+			if (entry["id"] && entry["id"].as<std::string>() == id)
+				entry["ref"] = target;
+		};
+		auto holder = record["DependentResources"];
+		if (!holder.IsDefined() || !holder.IsMap()) return;
+		auto entries = holder["DependentResource"];
+		if (!entries.IsDefined()) return;
+		if (entries.IsSequence()) for (auto entry : entries) repoint(entry);
+		else repoint(entries);
+	}
+
+	// What the manager actually re-created during a pass, in the order it
+	// re-created it.
+	//
+	// The reload's own report says what came back; this says what was
+	// touched. Those are different questions, and "decoded once" can only
+	// be answered against the second: a pass that decoded a picture twice
+	// and reported once would look exactly as clean as one that decoded it
+	// once. `Creating` is the state worth recording because it fires once
+	// per real re-creation and not at all for a resource the pass never
+	// reached.
+	class ReloadObserver
+	{
+	public:
+		resources::ResourceCallback callback() const
+		{
+			return [this](resources::ResourcePtr const& resource,
+				resources::ResourceState state, bool)
+			{
+				if (state == resources::ResourceState::Creating)
+					mCreated.push_back(resource->getQualifiedName());
+			};
+		}
+
+		int times(std::string const& name) const
+		{
+			return static_cast<int>(std::count(mCreated.begin(), mCreated.end(),
+				name));
+		}
+
+		std::string joined() const
+		{
+			std::ostringstream out;
+			for (std::size_t i = 0; i < mCreated.size(); ++i)
+				out << (i == 0 ? "" : ", ") << mCreated[i];
+			return out.str();
+		}
+
+	private:
+		mutable std::vector<std::string> mCreated;
+	};
+
+	// The four viewport slots and one Sector sheet beside the World's, all
+	// installed, on one staged manifest.
+	//
+	// Every reload check starts here because a reload of nothing proves
+	// nothing about a reload: the pass needs slots to walk and a registry to
+	// walk, and both have to have come back from a real install before there
+	// is anything for a reload to keep or to lose.
+	struct ReloadedWorld
+	{
+		ReloadedWorld(smoke::Context const& context, std::string const& tag,
+			std::function<void(YAML::Node&)> const& mutateRecord = {})
+			: staged(context, tag, kReloadAtlases, {}, {}, mutateRecord)
+			, slots(loadViewportAtlasQuadruple(staged))
+		{
+			installer.installAll(slots, /*objectsAreMandatory=*/ true);
+			require(slots.sectorDiagnostic.empty(), "The Sector slot refused its "
+				"shipped atlas before the reload was even asked: "
+				+ slots.sectorDiagnostic);
+			require(slots.objectDiagnostic.empty(), "The Objects slot refused its "
+				"shipped atlas before the reload was even asked: "
+				+ slots.objectDiagnostic);
+			require(slots.agentDiagnostic.empty(), "The Agent slot refused its "
+				"shipped atlas before the reload was even asked: "
+				+ slots.agentDiagnostic);
+			require(slots.furnitureDiagnostic.empty(), "The Furniture slot refused "
+				"its shipped atlas before the reload was even asked: "
+				+ slots.furnitureDiagnostic);
+
+			std::string diagnostic;
+			installer.installSectorSheet("StationAtlasTiles",
+				staged.loadSector("StationAtlas"), diagnostic);
+			require(diagnostic.empty(), "The Station Sector sheet was refused by "
+				"the install that puts it beside the World's: " + diagnostic);
+			require(pf::render::sectorSheetRegistry().size() == 2,
+				"Two Sector sheets were installed and the registry holds "
+				+ std::to_string(pf::render::sectorSheetRegistry().size())
+				+ ", so a reload has no second sheet to walk");
+			require(pf::render::sectorSheetRegistry().drawingName()
+				== "SectorAtlasTiles", "The alongside install moved the drawn "
+				"sheet before any reload ran, so the install is not leaving the "
+				"screen alone either");
+		}
+
+		StagedAtlasDirectory staged;
+		pf::render::AtlasInstaller installer;
+		pf::render::ViewportAtlasSlots slots;
+	};
+
+	// Appends one surface nobody shipped to a staged version 1 authored
+	// sector tileset. A check can then tell a re-read from a re-use: the
+	// name is in the parsed resource after the reload and was not in it
+	// before. The surface has no `ImageSet` region, so it never reaches the
+	// installed sheet - the parsed resource is where the re-read shows.
+	void appendAuthoredSurface(std::filesystem::path const& authored,
+		std::string const& name)
+	{
+		auto tree = YAML::LoadFile(authored.string());
+		auto added = YAML::Node(YAML::NodeType::Sequence);
+		for (auto const v : { 0, 0, 16, 16 }) added.push_back(v);
+		tree["surfaces"][name] = added;
+		std::ofstream out(authored.string());
+		require(bool(out), "Could not rewrite the staged authored tileset at "
+			+ authored.string());
+		out << YAML::Dump(tree);
+	}
+
+	// Adds one sprite of the checker's own to a staged version 2 authored
+	// sector tileset, in the first cell of the declared sheet that nothing
+	// else claims - two tiles claiming one cell are refused (#1127), and a
+	// cell outside the declared sheet is refused, so the cell is found
+	// rather than guessed. Like the version 1 helper above, the added name
+	// is what a check reads back off the parsed resource to tell a re-read
+	// from a re-use.
+	void appendAuthoredSprite(std::filesystem::path const& authored,
+		std::string const& name)
+	{
+		auto tree = YAML::LoadFile(authored.string());
+		require(tree["sprites"] && tree["sprites"].IsMap(), "The staged "
+			"authored tileset at " + authored.string() + " has no `sprites` map, "
+			"so it is not the version 2 format this helper writes");
+		auto const tileWidth = tree["tile_size"][0].as<int>();
+		auto const tileHeight = tree["tile_size"][1].as<int>();
+		auto const columns = tree["size"][0].as<int>() / tileWidth;
+		auto const rows = tree["size"][1].as<int>() / tileHeight;
+		std::set<std::pair<int, int>> claimed;
+		for (auto const key : { "sprites", "overlays" })
+			if (tree[key])
+				for (auto const& tile : tree[key])
+					if (tile.second["cell"])
+						claimed.insert({ tile.second["cell"][0].as<int>(),
+							tile.second["cell"][1].as<int>() });
+		for (int row = 0; row < rows; ++row)
+			for (int column = 0; column < columns; ++column)
+				if (!claimed.count({ column, row }))
+				{
+					auto sprite = YAML::Node(YAML::NodeType::Map);
+					auto cell = YAML::Node(YAML::NodeType::Sequence);
+					cell.push_back(column);
+					cell.push_back(row);
+					auto content = YAML::Node(YAML::NodeType::Sequence);
+					for (auto const v : { 0, 0, tileWidth, tileHeight })
+						content.push_back(v);
+					auto offset = YAML::Node(YAML::NodeType::Sequence);
+					auto drawnSize = YAML::Node(YAML::NodeType::Sequence);
+					for (auto const v : { 0.0f, 0.0f }) offset.push_back(v);
+					for (auto const v : { 1.0f, 1.0f }) drawnSize.push_back(v);
+					sprite["cell"] = cell;
+					sprite["content"] = content;
+					sprite["offset"] = offset;
+					sprite["drawn_size"] = drawnSize;
+					tree["sprites"][name] = sprite;
+					std::ofstream out(authored.string());
+					require(bool(out), "Could not rewrite the staged authored "
+						"tileset at " + authored.string());
+					out << YAML::Dump(tree);
+					return;
+				}
+		require(false, "Every cell of the declared sheet in " + authored.string()
+			+ " is claimed, so there was nowhere to add a sprite");
+	}
+
+	// Takes one surface out of a staged authored sector tileset. The file
+	// stays perfectly readable - it is still valid YAML and a valid tileset
+	// with one name missing - so a reload refreshes it without complaint and
+	// it is the *pairing* that refuses. That is the half of the failure the
+	// second guarantee is about: the refresh is not what goes wrong here.
+	void removeAuthoredSurface(std::filesystem::path const& authored,
+		std::string const& name)
+	{
+		auto tree = YAML::LoadFile(authored.string());
+		require(tree["surfaces"] && tree["surfaces"][name], "The staged "
+			"authored tileset at " + authored.string() + " declares no '" + name
+			+ "' surface to remove, so a reload would have nothing to refuse");
+		tree["surfaces"].remove(name);
+		std::ofstream out(authored.string());
+		require(bool(out), "Could not rewrite the staged authored tileset at "
+			+ authored.string());
+		out << YAML::Dump(tree);
+	}
+
+	// `SectorTileRegion` is four ints and no `operator==`, so two surface
+	// maps are compared the long way: the same names, and the same four
+	// numbers under each of them.
+	bool sameRegions(std::map<std::string, SectorTileRegion> const& left,
+		std::map<std::string, SectorTileRegion> const& right)
+	{
+		if (left.size() != right.size()) return false;
+		for (auto const& [name, region] : left)
+		{
+			auto const found = right.find(name);
+			if (found == right.end()) return false;
+			if (found->second.x != region.x || found->second.y != region.y
+				|| found->second.width != region.width
+				|| found->second.height != region.height) return false;
+		}
+		return true;
+	}
+
+	// AC: one Reload Artwork action picks up both an edited PNG and an
+	// edited TileSet file.
+	//
+	// These are the two files an artist actually edits - the picture and
+	// the file that says what the picture means - and one click has to land
+	// both. Nothing here is special-cased to either: both are behind the
+	// tileset the sheet names, and the walk reaches both because it reads
+	// the tileset's declared dependency list rather than a list of kinds.
+	void oneReloadPicksUpAnEditedPngAndAnEditedTileset(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-png-and-tileset" };
+		auto& registry = pf::render::sectorSheetRegistry();
+
+		auto const imageFile = world.staged.directory()
+			/ "textures/station-128x320.png";
+		auto const authoredFile = world.staged.directory()
+			/ "textures/sectors.tileset.yaml";
+		auto const* before = registry.find("StationAtlasTiles");
+		require(before != nullptr && before->installed(), "The Station Sector "
+			"sheet is not installed, so this check has no sheet for a reload to "
+			"pick anything up for");
+		auto const widthBefore = before->tileset.width;
+		auto const surfacesBefore = before->tileset.surfaces.size();
+
+		// The picture changes: a different file at a different size, copied
+		// over the very path the staged manifest names for this sheet. That
+		// is what an artist repainting this sheet does to it.
+		std::filesystem::copy_file(world.staged.directory()
+			/ "textures/sectors-new.png", imageFile,
+			std::filesystem::copy_options::overwrite_existing);
+		require(pngSize(imageFile).first != widthBefore, "The picture copied "
+			"over the Station sheet is the same width as the sheet already "
+			"installs, so a reload that read nothing at all would still pass");
+		// And so does the file that says what the picture means.
+		appendAuthoredSurface(authoredFile, "reloadAdded");
+
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots);
+		require(reload.clean(), "One reload of the four viewport slots and the "
+			"two installed Sector sheets, after an edited picture and an "
+			"edited tileset, reported: " + reload.diagnostic());
+
+		auto const* after = registry.find("StationAtlasTiles");
+		require(after != nullptr && after->installed(), "The Station Sector "
+			"sheet is not installed after a reload that reported itself clean");
+		require(after->tileset.width != widthBefore, "The Station sheet still "
+			"installs " + std::to_string(after->tileset.width) + " wide from a "
+			"file that is now " + std::to_string(pngSize(imageFile).first)
+			+ " wide, so the reload left the edited PNG on disk unread");
+
+		// The tileset half is read off the resource rather than off the
+		// installed sheet. The added surface has no `ImageSet` region, so it
+		// cannot reach the installed map however many times the file is
+		// re-read; the parsed resource is where the re-read shows, and the
+		// install derives from that resource, so what it pairs next is what
+		// was just read again.
+		auto const station = std::dynamic_pointer_cast<
+			pf::render::SectorTilesetResource>(
+				world.staged.manager().getResource("StationAtlasTiles"));
+		require(station != nullptr, "The staged Station tileset is not a "
+			"`SectorTileset` resource, so this check has nothing to re-read");
+		require(station->tileset().surfaceNames.count("reloadAdded") > 0,
+			"The Station tileset still parses " + std::to_string(
+				station->tileset().surfaceNames.size()) + " surface(s) after a "
+			"reload whose authored file had gained `reloadAdded`, so the reload "
+			"served the text parsed at the first install");
+		require(after->tileset.surfaces.size() == surfacesBefore, "The added "
+			"surface reached the installed sheet though the `ImageSet` declares "
+			"no region for it: the install paired the authored file rather than "
+			"the pixel contract");
+	}
+
+	// AC: the sheet that was drawing before the reload is the sheet that
+	// draws after it.
+	//
+	// "Still drawing" would be just as true of a reload that did nothing,
+	// so the drawn sheet's own authored file is edited first: the check
+	// requires both that the same sheet is still the one on screen and that
+	// it was actually re-read on the way to still being there.
+	void theDrawnSheetIsStillTheDrawnSheetAfterAReload(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-drawn-sheet" };
+		auto& registry = pf::render::sectorSheetRegistry();
+		auto const drawnBefore = registry.drawingName();
+		require(drawnBefore == "SectorAtlasTiles", "The World's own sheet was "
+			"not the drawn sheet before the reload; it was '" + drawnBefore + "'");
+		auto const widthBefore = registry.drawing()->tileset.width;
+
+		appendAuthoredSprite(world.staged.directory()
+			/ "textures/sectors-new.tileset.yaml", "reloadAdded");
+
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots);
+		require(reload.clean(), "Reloading after an edit to the drawn sheet's "
+			"own authored file reported: " + reload.diagnostic());
+		require(registry.drawingName() == drawnBefore, "The reload moved the "
+			"drawn sheet to '" + registry.drawingName() + "'; a reload changes "
+			"what every sheet is made of, not which one is on screen");
+		require(registry.drawing() != nullptr && registry.drawing()->installed(),
+			"The drawn sheet is not installed after the reload, so the World "
+			"would draw nothing where it drew its Sector layer");
+		require(registry.drawing()->tileset.width == widthBefore, "The drawn "
+			"sheet changed size across a reload that changed only its authored "
+			"text, so the reload put something other than what it read into it");
+
+		auto const drawn = std::dynamic_pointer_cast<
+			pf::render::SectorTilesetResource>(
+				world.staged.manager().getResource(drawnBefore));
+		require(drawn != nullptr
+			&& drawn->tileset().surfaceNames.count("reloadAdded") > 0,
+			"The drawn sheet was never re-read, so 'still the sheet that draws' "
+			"would be just as true of a reload that did nothing at all");
+	}
+
+	// AC: a reload whose refresh succeeds but whose re-pairing is refused
+	// leaves the sheet unchanged.
+	//
+	// The Station sheet's `ImageSet` declares one region, `corridor`. Take
+	// `corridor` out of the authored tileset and the refresh reads the file
+	// with nothing the matter with it, while the pairing refuses: the pixel
+	// contract names a tile the semantics no longer explain. What the sheet
+	// had to draw with is what it keeps, and it keeps its place on screen.
+	void aRefusedRepairingLeavesTheSheetExactlyAsItWas(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-refused-pairing" };
+		auto& registry = pf::render::sectorSheetRegistry();
+
+		removeAuthoredSurface(world.staged.directory()
+			/ "textures/sectors.tileset.yaml", "corridor");
+		auto const* before = registry.find("StationAtlasTiles");
+		require(before != nullptr && before->installed()
+			&& !before->tileset.surfaces.empty(), "The Station sheet does not "
+			"start this check installed with surfaces, so there is nothing here "
+			"for a refused re-pairing to keep");
+		auto const surfaces = before->tileset.surfaces;
+		auto const width = before->tileset.width;
+
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots);
+		require(!reload.clean(), "The Station sheet's re-pairing was refused "
+			"and the reload still reported itself clean, so a sheet that could "
+			"not be paired was counted as having come back");
+
+		auto const* after = registry.find("StationAtlasTiles");
+		require(after != nullptr, "The refused sheet left the registry, so a "
+			"draw against its name would find no entry at all");
+		require(sameRegions(after->tileset.surfaces, surfaces), "The refused "
+			"Station sheet no longer holds the surfaces it held - " + std::to_string(
+				after->tileset.surfaces.size()) + " against " + std::to_string(
+					surfaces.size()) + " - so a reload that could not re-pair it "
+			"replaced what it had been drawing with the empty sheet a refused "
+			"*selection* stores (#1095)");
+		require(after->tileset.width == width, "The refused Station sheet "
+			"changed size, so the refusal wrote something other than what was "
+			"already there");
+		require(registry.drawingName() == "SectorAtlasTiles", "The refused "
+			"sheet took the drawn role, so a sheet that could not be re-paired "
+			"went on screen");
+	}
+
+	// AC: a failure in one sheet names that sheet and does not stop the
+	// other sheets reloading.
+	//
+	// The Station sheet is the one that falls over, on the far side of the
+	// registry from the World's own sheet and on the other side of the pass
+	// from the three object-shaped slots. Everything else is required to
+	// have come back, and the report is required to say which one did not.
+	void oneSheetFailingNamesItAndLeavesTheOthersReloading(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-one-sheet-fails" };
+		removeAuthoredSurface(world.staged.directory()
+			/ "textures/sectors.tileset.yaml", "corridor");
+
+		ReloadObserver observer;
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			observer.callback());
+
+		auto const report = reload.diagnostic();
+		require(report.find("StationAtlasTiles") != std::string::npos,
+			"The reload report does not name the sheet that failed: " + report);
+		require(reload.sector.sheets.size() == 2, "The reload walked "
+			+ std::to_string(reload.sector.sheets.size()) + " Sector sheet(s) "
+			"out of a registry holding 2, so it stopped at the one that failed");
+		auto const* worldSheet = reload.sector.find("SectorAtlasTiles");
+		require(worldSheet != nullptr && worldSheet->diagnostic.empty(),
+			"The World's own Sector sheet did not reload after the Station "
+			"sheet's failure: "
+			+ (worldSheet == nullptr ? std::string("it is not in the result")
+				: worldSheet->diagnostic));
+		require(reload.slots.size() == 3, "The pass reported "
+			+ std::to_string(reload.slots.size()) + " object-shaped slot(s); it "
+			"walks three, so a Sector failure cut one of them out of the pass");
+		for (auto const& slot : reload.slots)
+			require(slot.diagnostic.empty(), "The '" + slot.name + "' slot did "
+				"not reload after a Sector sheet's failure, so one sheet took "
+				"the rest of the pass down with it: " + slot.diagnostic);
+
+		// The report saying the others came back is one thing; the manager
+		// having actually re-created them is the thing that says the pass
+		// carried on rather than skipping them.
+		require(observer.times("SectorAtlasTiles") == 1, "The World's own "
+			"Sector sheet was refreshed " + std::to_string(
+				observer.times("SectorAtlasTiles")) + " time(s) by a pass that "
+			"was supposed to carry on past a failure: " + observer.joined());
+		require(observer.times("ObjectAtlasTiles") == 1
+			&& observer.times("AgentAtlasTiles") == 1
+			&& observer.times("FurnitureAtlasTiles") == 1,
+			"One of the three object-shaped slots was not re-created by the pass "
+			"that was supposed to carry on: " + observer.joined());
+	}
+
+	// AC: two sheets cut from one image cause that image to be decoded
+	// once per reload.
+	//
+	// The shipped manifest gives every sheet its own picture, so the
+	// staged copy repoints the Agent sheet's `Image` at the Objects
+	// picture - which is big enough to carry the Agent sheet's declared
+	// regions - and the Objects slot and the Agent slot become two cuts of
+	// one picture. The sharing is in the declared dependency list and in
+	// nothing else: no file anywhere says anyone meant it, which is what
+	// makes this the case a hand-ordered reload would have had to think of
+	// and a walk over the resource's own list thinks of automatically.
+	void twoSlotsCutFromOneImageDecodeThatImageOncePerReload(
+		smoke::Context const& context)
+	{
+		ClearInstalledTilesets guard;
+		ReloadedWorld world { context, "reload-shared-image",
+			[](YAML::Node& record)
+			{
+				if (!record["name"]) return;
+				if (record["name"].as<std::string>() == "AgentAtlas")
+					repointDependency(record, "Image", "ObjectAtlasImage");
+			} };
+		require(std::filesystem::exists(world.staged.directory()
+			/ "textures/agents-new.png") == false, "The picture the Agent sheet "
+			"was repointed away from was staged anyway, so this check could not "
+			"tell a shared decode from a second picture sitting unused beside it");
+		require(pngSize(world.staged.directory() / "textures/objects-new.png")
+			.first >= 596, "The picture the Agent sheet now shares is narrower "
+			"than the Agent sheet's widest declared region, so the sharing is "
+			"not actually possible and this check proves nothing");
+
+		ReloadObserver observer;
+		auto const reload = pf::render::reloadViewportArtwork(
+			world.staged.manager(), world.installer, world.slots,
+			observer.callback());
+		require(reload.clean(), "Reloading two slots cut from one picture "
+			"reported: " + reload.diagnostic());
+
+		require(observer.times("ObjectAtlasImage") == 1, "Two viewport slots "
+			"cut from one image and the reload decoded it " + std::to_string(
+				observer.times("ObjectAtlasImage")) + " times. A decode is the "
+			"most expensive thing a reload does, and one reload is one decode "
+			"between them: " + observer.joined());
+		require(observer.times("AgentAtlasImage") == 0, "The picture the Agent "
+			"sheet was repointed away from was decoded, though nothing in the "
+			"staged graph reaches it: " + observer.joined());
+		// Sharing a picture is not sharing a sheet. Each `ImageSet` still has
+		// to be rebuilt over the picture it now points at, and each slot
+		// still has to be re-paired with its own tileset.
+		require(observer.times("ObjectAtlas") == 1 && observer.times("AgentAtlas") == 1,
+			"One of the two sheets that share a picture was not itself rebuilt: "
+			+ observer.joined());
+		require(observer.times("ObjectAtlasTiles") == 1
+			&& observer.times("AgentAtlasTiles") == 1,
+			"One of the two tilesets was not rebuilt over its sheet: "
+			+ observer.joined());
+	}
+
+	// The text of one function, from its signature to the brace that closes
+	// it. Brace-matched rather than line-counted, because the body is the
+	// thing being read and a comment or a blank line must not change what
+	// the check sees.
+	std::string functionBody(std::string const& source, std::string const& signature)
+	{
+		auto const at = source.find(signature);
+		require(at != std::string::npos, "The source read holds no `"
+			+ signature + "`, so the seam this check is about has moved");
+		auto const open = source.find('{', at);
+		require(open != std::string::npos, "No opening brace after `"
+			+ signature + "`");
+		int depth = 0;
+		for (auto i = open; i < source.size(); ++i)
+		{
+			if (source[i] == '{') ++depth;
+			else if (source[i] == '}' && --depth == 0)
+				return source.substr(at, i - at + 1);
+		}
+		require(false, "No closing brace for `" + signature + "`");
+		return {};
+	}
+
+	// AC: the check drives the same seam the editor's Reload Artwork button
+	// drives.
+	//
+	// Every check above calls `pf::render::reloadViewportArtwork()` and is
+	// therefore only the same seam as the button if the stack's function is
+	// nothing but that call. If it grew a refresh of its own - a pair of
+	// hand-ordered calls, a `refreshResource` it thought it needed - the
+	// checks above would keep passing while the button drove something
+	// else, and that is exactly the drift #1136 and #1137 exist to end. So
+	// the delegation is asserted rather than assumed, by reading the stack's
+	// own source: it is the only way to pin the seam without a GL context
+	// to build the stack in.
+	void theReloadArtworkButtonDrivesThisPass(smoke::Context const& context)
+	{
+		std::ifstream input(context.fixture("pf-render/src/WorldRenderStack.cpp"));
+		require(bool(input), "Could not read the render stack's source");
+		auto const source = std::string { std::istreambuf_iterator<char>(input),
+			std::istreambuf_iterator<char>() };
+
+		auto const entry = functionBody(source, "std::string reloadWorldArtwork()");
+		require(entry.find("reloadImageSets()") != std::string::npos,
+			"`reloadWorldArtwork()`, which is what the Reload Artwork button "
+			"calls, no longer goes to `reloadImageSets()`: " + entry);
+
+		auto const body = functionBody(source, "std::string reloadImageSets()");
+		require(body.find("reloadViewportArtwork") != std::string::npos,
+			"`WorldRenderStack::reloadImageSets()` no longer calls "
+			"`pf::render::reloadViewportArtwork`, so the Reload Artwork button "
+			"drives a pass these checks do not: " + body);
+		require(body.find("refresh") == std::string::npos,
+			"`WorldRenderStack::reloadImageSets()` refreshes something itself "
+			"instead of leaving the whole chain to the shared pass: " + body);
+		require(source.find("refreshTilesetChain") == std::string::npos,
+			"The hand-ordered tileset chain refresh is still named in the render "
+			"stack's source. #1137 moved the reload onto the dependency walk "
+			"and the old function was deleted with it.");
+	}
+
+	// ------------------------------------------------------------------
 	// #1097 - the Sector sheet holdings release what nothing binds.
 	//
 	// `WorldRenderStack` holds every Sector sheet it took up beyond the one
@@ -3504,6 +4110,18 @@ void render_smoke::registerAtlasInstallPath(std::vector<smoke::Check>& checks)
 		isolated<reloadPicksUpAChangedSecondSheet> });
 	checks.push_back({ "artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry",
 		isolated<reloadRereadsTheAuthoredTilesetAndNotTheRegistry> });
+	checks.push_back({ "artworkReload/oneReloadPicksUpAnEditedPngAndAnEditedTileset",
+		isolated<oneReloadPicksUpAnEditedPngAndAnEditedTileset> });
+	checks.push_back({ "artworkReload/theDrawnSheetIsStillTheDrawnSheetAfterAReload",
+		isolated<theDrawnSheetIsStillTheDrawnSheetAfterAReload> });
+	checks.push_back({ "artworkReload/aRefusedRepairingLeavesTheSheetExactlyAsItWas",
+		isolated<aRefusedRepairingLeavesTheSheetExactlyAsItWas> });
+	checks.push_back({ "artworkReload/oneSheetFailingNamesItAndLeavesTheOthersReloading",
+		isolated<oneSheetFailingNamesItAndLeavesTheOthersReloading> });
+	checks.push_back({ "artworkReload/twoSlotsCutFromOneImageDecodeThatImageOncePerReload",
+		isolated<twoSlotsCutFromOneImageDecodeThatImageOncePerReload> });
+	checks.push_back({ "artworkReload/theReloadArtworkButtonDrivesThisPass",
+		isolated<theReloadArtworkButtonDrivesThisPass> });
 	checks.push_back({ "sheetHoldings/anUnboundSheetIsReleasedAndComesDown",
 		isolated<anUnboundSheetIsReleasedAndComesDown> });
 	checks.push_back({ "sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes",

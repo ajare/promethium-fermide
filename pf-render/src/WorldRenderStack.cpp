@@ -521,149 +521,42 @@ namespace
 		// Reloads the artwork this stack draws from, off disk, definitions
 		// and images both.
 		//
-		// The Sector sheets are walked out of the keyed registry rather than
-		// out of this stack's own maps (#1093). The registry is what says
-		// which Sector sheets are installed - the World's own sheet and any
-		// sheet a recorded Sector batch bound itself to - while
-		// `mSectorSheets` records only what this stack took up and `mAtlases`
-		// only the one sheet the Sector slot carries. A reload that stopped
-		// at either of those left the rest serving the pixels they were first
-		// read with, which is what the alongside install (#1091) made visible
-		// and this has to keep up with.
+		// The whole of what the editor's Reload Artwork button does is one
+		// call to `pf::render::reloadViewportArtwork` (#1137), which is
+		// the same pass the headless checks drive. What is left here is the
+		// report: the stack's own per-slot diagnostic strings, which the
+		// pass writes into the slots it was handed, and the joined text the
+		// Artwork panel shows.
 		//
-		// This is a refresh, not a teardown, and the shared `Image` is why it
-		// has to be. The Objects, Agent and Furniture slots all reference
-		// `ObjectAtlasImage` at once, and the resource graph holds its own
-		// acquisitions on top of those. A reload built on release-and-destroy
-		// could therefore never reach the ones that matter most: the ref-count
-		// says the sheet is in use, the ref-count is right, and so the destroy
-		// refuses it. A refresh says something different - the resource is
-		// going back to the state it is already in, only read again - so the
-		// ref-count has nothing to object to, and every holder keeps the same
-		// resource object it had before. The refresh still goes unload, destroy,
-		// create, load, and the destroy is the load-bearing step: a create on a
-		// resource still flagged as created returns early, so without it the
-		// file is never read again.
+		// The pass lives in the install path rather than here for the reason
+		// everything else in that path does - this stack cannot exist
+		// without a live OpenGL context, and a reload needs none. Until the
+		// move the four-slot pass was the one part of reload no check could
+		// reach, which meant the Sector walk inside it was being asserted
+		// while the three object-shaped slots beside it were not.
 		//
-		// Both halves get refreshed. The `Image` is the resource that holds the
-		// decoded PNG, so refreshing only the `ImageSet` would re-read the
-		// definitions and leave the pixels exactly as they were. The image goes
-		// first, so the set is re-read over a sheet that is already current.
+		// What that pass is held to, and what the checks now hold it to:
 		//
-		// The render slots are deliberately left standing. A refresh keeps the
-		// MPP texture the same object with new pixels behind it, so the batches
-		// already holding it draw the new sheet without being torn down and
-		// rebuilt - which is just as well, since that churn was never what a
-		// reload needed.
-		//
-		// One sheet's failure is that sheet's own. The walk names it and moves
-		// on, and a sheet that failed is not replaced on the way past. The
-		// slot keeps the diagnostic, so the panel still reports the sheet
-		// that could not be re-read, and that sheet keeps the artwork it had
-		// rather than being swapped for the empty one a refused *selection*
-		// stores - which is what would blank what had been drawing (#1095).
-		// A sheet that was never installed at all still paints magenta; that
-		// is the shape the empty sheet is for, and a reload does not create it.
+		// - The sheet that was drawing is still the sheet that draws. A
+		//   refresh keeps the MPP texture the same object with new pixels
+		//   behind it, so the batches already holding it draw the new sheet
+		//   without being torn down and rebuilt - which is just as well,
+		//   since that churn was never what a reload needed.
+		// - A reload whose refresh succeeded but whose re-pairing was
+		//   refused leaves the sheet as it was. Nothing here replaces a
+		//   sheet with the empty one a refused *selection* stores: a reload
+		//   picks nothing, so there is no refused choice to paint magenta
+		//   for (#1095).
+		// - One sheet's failure is that sheet's own. The walk names it and
+		//   moves on, and the slot keeps the diagnostic so the panel still
+		//   reports the sheet that could not be re-read.
+		// - Two sheets cut from one image cost one decode for the whole
+		//   reload, because the Sector sheets and the three object-shaped
+		//   slots share one record of what the pass has refreshed.
 		std::string reloadImageSets()
 		{
-			std::vector<std::string> failures;
-
-			// A Sector slot that came up empty - a start-up that could not
-			// take the set up - has no resource behind the name the walk is
-			// about to re-read. Take it up here the way a start-up would, so a
-			// reload can fix what the start-up could not.
-			if (!mAtlases.sector)
-			{
-				mAtlases.sectorDiagnostic.clear();
-				try { mAtlases.sector = requireTileset(mAtlases.sectorName); }
-				catch (std::exception const& error)
-				{
-					mAtlases.sectorDiagnostic = error.what();
-				}
-			}
-
-			// Every installed Sector sheet, keyed name by keyed name. The walk
-			// re-parses the atlas-set registry on its way in, so every install
-			// below - these sheets here and the three object-shaped slots after
-			// them - reads that registry off disk rather than the copy this
-			// stack has been installing from.
-			auto const sector = pf::render::reloadSectorSheets(*mResources,
-				mAtlasInstaller);
-			for (auto const& sheet : sector.sheets)
-			{
-				if (sheet.diagnostic.empty()) continue;
-				failures.push_back(sheet.diagnostic);
-			}
-			// The slot's own diagnostic follows the sheet the slot carries, so
-			// the Artwork panel keeps reporting it and the slot keeps painting
-			// magenta if that is the sheet that failed. A sheet the walk never
-			// reached is a sheet nothing was changed for, and there is nothing
-			// here to write over the slot's record of it.
-			if (auto const* sheet = sector.find(mAtlases.sectorName))
-				mAtlases.sectorDiagnostic = sheet->diagnostic;
-			// The three object-shaped slots. They are not Sector sheets and so
-			// are not in that registry: each is one tileset, held by the slot
-			// that draws it. Since #1134 each of them is refreshed the same way
-			// a Sector sheet is - through its own dependency chain, deepest
-			// first - because the resource holding the decoded PNG is no
-			// longer the one the slot carries: it sits behind the tileset's
-			// `ImageSet` dependency, two steps down from what the slot names.
-			// One `refreshed` set is shared across the whole pass, so the
-			// sheets that cut from one `Image` cost one read between them.
-			std::set<resources::Resource*> refreshed;
-			struct ReloadableSlot
-			{
-				char const* label;
-				std::string* name;
-				resources::ResourcePtr* resource;
-				std::string* diagnostic;
-				void (WorldRenderStack::*install)();
-			};
-			std::vector<ReloadableSlot> const slots{
-				{ "Objects", &mAtlases.objectName, &mAtlases.objects,
-					&mAtlases.objectDiagnostic,
-					&WorldRenderStack::installObjectSlotArtwork },
-				{ "Agent", &mAtlases.agentName, &mAtlases.agent,
-					&mAtlases.agentDiagnostic,
-					&WorldRenderStack::installAgentSlotArtwork },
-				{ "Furniture", &mAtlases.furnitureName, &mAtlases.furniture,
-					&mAtlases.furnitureDiagnostic,
-					&WorldRenderStack::installFurnitureSlotArtwork } };
-
-			for (auto const& slot : slots)
-			{
-				slot.diagnostic->clear();
-				try
-				{
-					if (!*slot.resource)
-					{
-						// Nothing there to refresh; take it up the way a
-						// start-up would.
-						*slot.resource = requireObjectTileset(*slot.name);
-					}
-					else
-					{
-						pf::render::refreshTilesetChain(*mResources, *slot.resource,
-							refreshed);
-					}
-				}
-				catch (std::exception const& error)
-				{
-					*slot.diagnostic = error.what();
-				}
-				(this->*(slot.install))();
-				if (!slot.diagnostic->empty())
-					failures.push_back(std::string(slot.label) + ": "
-						+ *slot.diagnostic);
-			}
-
-			std::string joined;
-			for (auto const& failure : failures)
-			{
-				if (!joined.empty()) joined += "\n";
-				joined += failure;
-			}
-			return joined;
+			return pf::render::reloadViewportArtwork(*mResources,
+				mAtlasInstaller, mAtlases).diagnostic();
 		}
 
 	private:

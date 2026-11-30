@@ -21,6 +21,8 @@
 #include <yaml-cpp/yaml.h>
 
 #include "ObjectTileset.h"
+#include "ResourceRefresh.h"
+#include "SectorSheetHoldings.h"
 #include "SectorTileset.h"
 #include "TileArtwork.h"
 #include "TilesetResources.h"
@@ -325,7 +327,8 @@ namespace pf::render
 	}
 
 	SectorSheetReload reloadSectorSheets(resources::ResourceManager& manager,
-		AtlasInstaller& installer)
+		AtlasInstaller& installer, std::set<resources::Resource*>& refreshed,
+		resources::ResourceCallback const& observer)
 	{
 		SectorSheetReload result;
 		auto& registry = sectorSheetRegistry();
@@ -345,7 +348,9 @@ namespace pf::render
 		// decode of the same file for the same reload buys nothing - so each
 		// image is refreshed once. The pointer identifies the resource; the
 		// manager holds one instance per name, so it is a stable identity.
-		std::set<resources::Resource*> refreshed;
+		// The record is the caller's, so a caller reloading more than one
+		// group of resources can make the once-per-group sharing into
+		// once-per-reload (#1137).
 
 		for (auto const& name : names)
 		{
@@ -370,12 +375,17 @@ namespace pf::render
 					throw std::runtime_error(name + " declares no `ImageSet` "
 						"dependency, so the sheet installed under it has no pixels to "
 						"re-read");
-				// The chain itself - `Image`, `ImageSet`, `Content` `TextFile`,
-				// tileset, deepest first - is the shared refresh both tileset
-				// types go through (#1134). The checks above it are this walk's
-				// own: they name the sheet the registry key failed on rather
-				// than the resource, which is what the caller's report needs.
-				refreshTilesetChain(manager, resource, refreshed);
+				// The chain itself is the dependency-driven walk of #1136,
+				// not a walk that knows what a tileset is made of (#1137). The
+				// order it produces - the decoded image, then the set that
+				// points at it, then the authored text, then the tileset that
+				// parses it - is not stated here any more; it comes from the
+				// dependency list the resource carries, which is the only
+				// place that list is known and cannot therefore be out of date
+				// here. The checks above it are this walk's own: they name the
+				// sheet the registry key failed on rather than the resource,
+				// which is what the caller's report needs.
+				refreshWithDependencies(manager, resource, refreshed, observer);
 			}
 			catch (std::exception const& error)
 			{
@@ -408,6 +418,155 @@ namespace pf::render
 					failure = name + ": " + diagnostic;
 			}
 			result.sheets.push_back({ name, failure });
+		}
+		return result;
+	}
+
+	bool ArtworkReload::clean() const
+	{
+		if (!sector.clean()) return false;
+		for (auto const& slot : slots)
+			if (!slot.diagnostic.empty()) return false;
+		return true;
+	}
+
+	std::string ArtworkReload::diagnostic() const
+	{
+		auto joined = sector.diagnostic();
+		for (auto const& slot : slots)
+		{
+			if (slot.diagnostic.empty()) continue;
+			if (!joined.empty()) joined += "\n";
+			// The slot is named on the way out rather than stored named, so
+			// what the entry holds is the same text the slot itself holds and a
+			// caller reading either gets the same report.
+			joined += slot.name + ": " + slot.diagnostic;
+		}
+		return joined;
+	}
+
+	// The Reload Artwork pass, in the shape the button drives it (#1137).
+	//
+	// This moved out of `WorldRenderStack::reloadImageSets()` for the reason
+	// everything else in this file moved out: the stack cannot exist without
+	// a live OpenGL context and nothing in a reload needs one. Until it did,
+	// the four-slot pass - the only reload the application has - was the one
+	// part of reload no check could reach, and the two Sector walks above it
+	// were being asserted while the three slots beside them were not.
+	//
+	// What the move is for, though, is not reach alone. It is the one
+	// `refreshed` set. The Sector sheets share one walk and the three object
+	// slots share another, and a reload that gave them separate sets would
+	// decode a picture twice the moment a sheet and a slot were cut from it.
+	// One set across the whole pass is what makes "decoded once per reload"
+	// mean once for everything the reload touches, not once per group.
+	ArtworkReload reloadViewportArtwork(resources::ResourceManager& manager,
+		AtlasInstaller& installer, ViewportAtlasSlots& slots,
+		resources::ResourceCallback const& observer)
+	{
+		ArtworkReload result;
+		// One record for the whole pass, and it goes into the Sector walk as
+		// well as into the three slot refreshes below. That is the whole of
+		// why this function exists rather than being two calls a caller makes
+		// in order: with separate records, a picture two of these were cut
+		// from would be decoded once per group, and nothing would say so.
+		std::set<resources::Resource*> refreshed;
+		// A Sector slot that came up empty - a start-up that could not take
+		// the set up - has no resource behind the name the walk is about to
+		// re-read. Take it up here the way a start-up would, so a reload can
+		// fix what the start-up could not.
+		if (!slots.sector)
+		{
+			slots.sectorDiagnostic.clear();
+			try
+			{
+				slots.sector = loadSectorTileset(manager, slots.sectorName);
+			}
+			catch (std::exception const& error)
+			{
+				slots.sectorDiagnostic = error.what();
+			}
+		}
+		// Every installed Sector sheet, keyed name by keyed name. The walk
+		// re-parses the atlas-set registry on its way in, so every install
+		// below - these sheets here and the three object-shaped slots after
+		// them - reads that registry off disk rather than the copy this
+		// installer has been installing from. The walk drops that cached copy
+		// on its way in, which is why this pass does not do it a second time
+		// (#1093).
+		result.sector = reloadSectorSheets(manager, installer, refreshed,
+			observer);
+		// The slot's own diagnostic follows the sheet the slot carries, so
+		// the Artwork panel keeps reporting it and the slot keeps painting
+		// magenta if that is the sheet that failed. A sheet the walk never
+		// reached is a sheet nothing was changed for, and there is nothing
+		// here to write over the slot's record of it.
+		if (auto const* sheet = result.sector.find(slots.sectorName))
+			slots.sectorDiagnostic = sheet->diagnostic;
+		// The three object-shaped slots. They are not Sector sheets and so
+		// are not in that registry: each is one tileset, held by the slot
+		// that draws it. Each is refreshed the same way a Sector sheet is -
+		// through its own dependency chain, deepest first - because the
+		// resource holding the decoded PNG is not the one the slot carries:
+		// it sits behind the tileset's `ImageSet` dependency, two steps down
+		// from what the slot names.
+		//
+		// The three are one table rather than three blocks of code because
+		// they differ in exactly two things - which install they write and
+		// whether the Objects contract is asked of them - and three copies of
+		// the surrounding try/refresh/install/report is three chances for one
+		// of them to drift.
+		struct ReloadableSlot
+		{
+			char const* label;
+			std::string* name;
+			AtlasResource* resource;
+			std::string* diagnostic;
+			void (*installTiles)(ObjectTileset, TextureId);
+			bool enforceObjectContract;
+		};
+		std::vector<ReloadableSlot> const reloadable{
+			{ "Objects", &slots.objectName, &slots.objects,
+				&slots.objectDiagnostic, setObjectTileset, true },
+			{ "Agent", &slots.agentName, &slots.agent,
+				&slots.agentDiagnostic, setAgentTileset, false },
+			{ "Furniture", &slots.furnitureName, &slots.furniture,
+				&slots.furnitureDiagnostic, setFurnitureTileset, false } };
+
+		for (auto const& slot : reloadable)
+		{
+			slot.diagnostic->clear();
+			try
+			{
+				if (!*slot.resource)
+				{
+					// Nothing there to refresh; take it up the way a
+					// start-up would.
+					*slot.resource = loadObjectTileset(manager, *slot.name);
+				}
+				else
+				{
+					refreshWithDependencies(manager, *slot.resource, refreshed,
+						observer);
+				}
+			}
+			catch (std::exception const& error)
+			{
+				// Recorded on the slot before the install is attempted, so it
+				// is the reason the slot reports when the install has nothing
+				// to add and is not overwritten by one when it does: what
+				// could not be re-read is the more useful half of the report.
+				*slot.diagnostic = error.what();
+			}
+			// The install goes in whether or not the refresh came back, the
+			// way a selection installs what it has: the slot is re-paired from
+			// whatever its resource is holding, so a slot whose refresh was
+			// refused re-installs the artwork it already had rather than being
+			// left holding nothing.
+			installer.installObjectSlot(*slot.name, *slot.resource,
+				slot.installTiles, *slot.diagnostic, /*mandatory=*/ false,
+				slot.enforceObjectContract);
+			result.slots.push_back({ slot.label, *slot.diagnostic });
 		}
 		return result;
 	}

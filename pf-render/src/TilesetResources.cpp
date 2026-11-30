@@ -33,8 +33,6 @@
 #include "TilesetResources.h"
 
 #include <memory>
-#include <set>
-#include <stdexcept>
 #include <utility>
 
 #include <willpower/application/resourcesystem/ResourceManager.h>
@@ -203,38 +201,4 @@ namespace pf::render
 			tileset->getDependentResource(kTilesetImageSetDependency));
 	}
 
-	void refreshTilesetChain(resources::ResourceManager& manager,
-		std::shared_ptr<resources::Resource> const& tileset,
-		std::set<resources::Resource*>& refreshed)
-	{
-		if (!tileset) throw std::runtime_error("no tileset resource to refresh");
-		auto const name = tileset->getQualifiedName();
-		// Which of the two tileset types this is decides which pairing helper
-		// resolves the sheet, and nothing else: from there down the chain is
-		// the same four resources in the same order for both (#1134).
-		std::shared_ptr<resources::ImageSetResource> sheet;
-		if (std::dynamic_pointer_cast<SectorTilesetResource>(tileset))
-			sheet = sectorSheetOf(tileset);
-		else if (std::dynamic_pointer_cast<ObjectTilesetResource>(tileset))
-			sheet = objectSheetOf(tileset);
-		else
-			throw std::runtime_error(name + " is neither a `SectorTileset` nor an "
-				"`ObjectTileset`, so there is no dependency chain to refresh");
-		if (!sheet)
-			throw std::runtime_error(name + " declares no `ImageSet` dependency, so "
-				"its tiles have no pixels to re-read");
-		auto const pixels = sheet->getImage();
-		if (!pixels)
-			throw std::runtime_error(name + " has no Image resource to re-read its "
-				"sheet's pixels from");
-		// Deepest first: the decoded file, then the set that points at it,
-		// then the authored text, then the tileset that parses the text.
-		if (refreshed.insert(pixels.get()).second) manager.refreshResource(pixels);
-		if (refreshed.insert(sheet.get()).second) manager.refreshResource(sheet);
-		auto const content = std::dynamic_pointer_cast<resources::TextFileResource>(
-			tileset->getDependentResource(kTilesetContentDependency));
-		if (content && refreshed.insert(content.get()).second)
-			manager.refreshResource(content);
-		if (refreshed.insert(tileset.get()).second) manager.refreshResource(tileset);
-	}
 }

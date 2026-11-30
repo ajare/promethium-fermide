@@ -303,6 +303,12 @@ set(names
     atlasInstall/theSectorSlotTakesItsSheetFromItsTilesetsDependency
     artworkReload/aChangedSecondSheetIsPickedUp
     artworkReload/theAuthoredTilesetIsRereadAndNotTheRegistry
+    artworkReload/oneReloadPicksUpAnEditedPngAndAnEditedTileset
+    artworkReload/theDrawnSheetIsStillTheDrawnSheetAfterAReload
+    artworkReload/aRefusedRepairingLeavesTheSheetExactlyAsItWas
+    artworkReload/oneSheetFailingNamesItAndLeavesTheOthersReloading
+    artworkReload/twoSlotsCutFromOneImageDecodeThatImageOncePerReload
+    artworkReload/theReloadArtworkButtonDrivesThisPass
     sheetHoldings/anUnboundSheetIsReleasedAndComesDown
     sheetHoldings/aStillBoundSheetIsKeptAndOnlyTheUnboundOneGoes
     sheetHoldings/aSecondHolderKeepsTheSheetUpWhenThisOneLetsGo
