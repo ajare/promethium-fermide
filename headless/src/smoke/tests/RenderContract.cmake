@@ -130,6 +130,11 @@ set(names
     customThemeTilesets/theVersionOneTilesetsKeepTheirMeaningUnderTheNewTypes
     customThemeTilesets/bothCustomThemeAtlasesDrawWhenSelected
     customThemeTilesets/aViewportSlotSwitchesBetweenADefaultAtlasAndAThemedAtlas
+    dependencyRefresh/refreshingATilesetRefreshesItsWholeChainDeepestFirst
+    dependencyRefresh/theWalkFollowsTheDeclaredListAndNotAKindOrder
+    dependencyRefresh/aDependencyTwoPathsReachIsRefreshedOnce
+    dependencyRefresh/twoSheetsCutFromOneImageRefreshThatImageOnce
+    dependencyRefresh/aCycleInTheDeclaredListIsRefusedAndNotFollowed
     sectorSurfaceDrawContract/everyCellOfANoVariantSectorDrawsItsBaseTile
     sectorSurfaceDrawContract/theRepeatIsAnchoredOnTheSectorFloorLine
     sectorSurfaceDrawContract/aPartialTopLevelIsCroppedAtItsTopNotStretched

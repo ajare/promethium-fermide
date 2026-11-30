@@ -588,6 +588,7 @@ pf_add_smoke_module(pf-smoke-render
         render/SectorTilesetResource.cpp
         render/ObjectTilesetResource.cpp
         render/CustomThemeTilesets.cpp
+        render/DependencyRefresh.cpp
         render/SectorSurfaceDrawContract.cpp
         render/SectorSurfacePerCellResolution.cpp
         render/SectorSurfaceBottomClip.cpp

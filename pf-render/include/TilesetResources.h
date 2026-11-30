@@ -137,10 +137,12 @@ namespace pf::render
 	// including the tileset itself.
 	//
 	// The tileset's declared dependency list is not walked; both
-	// dependencies are known here because a tileset declares exactly two.
-	// Reading the declared list instead of knowing it is #1136, and until
-	// that lands a tileset that grows a third dependency has to have this
-	// list grown with it.
+	// dependencies are known here because a tileset declares exactly two,
+	// which is also why a tileset that grew a third would have to have the
+	// list below grown with it. `refreshWithDependencies()` (#1136) is the
+	// generic walk that reads the declared list instead of knowing it, and
+	// #1137 moves this call over to it; this function exists until then
+	// because the reload seam still drives the tileset-shaped version.
 	//
 	// Throws when `tileset` is neither tileset type, or names no sheet, or
 	// names a sheet with no decoded image behind it.

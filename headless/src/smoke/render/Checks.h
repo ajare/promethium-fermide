@@ -49,6 +49,11 @@ namespace render_smoke
 	// reading one shared `TextFile`, and each viewport slot switches
 	// between its default atlas and a themed one (#1135, spec #1129).
 	void registerCustomThemeTilesets(std::vector<smoke::Check>& checks);
+	// The dependency-driven refresh walk: a reusable primitive that
+	// refreshes a resource and everything its declared dependency list
+	// reaches, deepest first, deduplicated by resource identity
+	// (#1136, spec #1129).
+	void registerDependencyRefresh(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceDrawContract(std::vector<smoke::Check>& checks);
 	void registerSectorSurfacePerCellResolution(std::vector<smoke::Check>& checks);
 	void registerSectorSurfaceBottomClip(std::vector<smoke::Check>& checks);
